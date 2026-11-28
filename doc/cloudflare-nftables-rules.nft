@@ -1,0 +1,40 @@
+#!/usr/sbin/nft -f
+# Règles nftables pour restreindre le port 443 aux seules IPs Cloudflare
+# S'applique à DOCKER-USER (hook forward) — le trafic Docker published passe
+# par forward/DOCKER-USER, pas INPUT. INPUT de l'hôte est inchangé.
+#
+# Application : `nft -f doc/cloudflare-nftables-rules.nft`
+#
+# Pourquoi la version précédente était fausse :
+# (a) "add @cf-v4 accept" → syntaxe invalide (match, pas action d'ajout)
+#     Correction : "ip saddr @cf-v4 accept"
+# (b) Set CIDR sans flag interval → nft rejette les CIDR sans ce flag
+#     Correction : "flags interval" sur cf-v4 et cf-v6
+# (c) awk -F/ supprime le /24 → on garde 103.21.244.0 au lieu du CIDR
+#     Correction : grep -E '^[0-9.]+/[0-9]+$' dans le script
+# (d) Chaîne INPUT inopérante pour Docker : les ports publiés passent par
+#     le hook forward (DOCKER-USER), pas INPUT. INPUT bloquait SSH/DNS
+#     de l'hôte avec "policy drop"
+#     Correction : chain docker_user hook forward priority -150
+
+flush table inet delegatum
+
+table inet delegatum {
+    set cf-v4 {
+        type ipv4_addr
+        flags interval, timeout
+        timeout 24h
+    }
+    set cf-v6 {
+        type ipv6_addr
+        flags interval, timeout
+        timeout 24h
+    }
+
+    chain docker_user {
+        type filter hook forward priority -150; policy accept;
+        tcp dport 443 ip saddr @cf-v4 accept
+        tcp dport 443 ip6 saddr @cf-v6 accept
+        tcp dport 443 drop
+    }
+}
