@@ -2,12 +2,15 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.core.security_middleware import reject_direct_access
 
-from app.core.config import assert_secret_key_is_set, assert_instance_profile_valid
+from app.core.config import assert_secret_key_is_set, assert_instance_profile_valid, assert_test_mode_not_in_production
 from app.core.database import init_db
 from app.core.version import VERSION
 from app.routes import auth, organization, meeting, time_entry, minute, vault, email, share, consultation, workforce_stat, annual_report, delegate_activity, notice, compliance, election, legal  # noqa: F401
 from app.routes import permissions
 from app.routes.updates import router as updates_router, allowed_router as updates_allowed_router
+
+# Garde de sécurité : refuse SD_TEST_MODE si SD_PRODUCTION est actif.
+assert_test_mode_not_in_production()
 
 # Garde de sécurité : refuse le démarrage si SD_SECRET_KEY est absente,
 # trop courte ou égale à une valeur d'exemple (jetons JWT forgeables).

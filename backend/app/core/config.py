@@ -1,5 +1,6 @@
 from pydantic_settings import BaseSettings
 from functools import lru_cache
+import os
 
 
 class Settings(BaseSettings):
@@ -53,6 +54,32 @@ def assert_instance_profile_valid() -> None:
         instance_modules()
     except ValueError as exc:
         raise RuntimeError(f"SD_INSTANCE_PROFILE invalide : {exc}") from exc
+
+
+def assert_test_mode_not_in_production() -> None:
+    """Refuse SD_TEST_MODE=1 si l'environnement est marqué comme production.
+
+    Le critère de production est l'absence de SD_TEST_MODE (la valeur par
+    défaut de SD_TEST_MODE est « non défini » = production). On ne peut pas
+    distinguer « test » de « prod » à partir de SD_INSTANCE_PROFILE car les
+    deux environnements peuvent utiliser le même profil.
+
+    Le seul signal fiable est SD_TEST_MODE lui-même :
+      - SD_TEST_MODE=1  → environnement de test
+      - SD_TEST_MODE non défini ou différent de 1 → production
+
+    Si SD_PRODUCTION=1 est défini, le refus est immédiat (double garde).
+    """
+    if os.environ.get("SD_TEST_MODE", "0") != "1":
+        # Pas en mode test, rien à vérifier
+        return
+    # SD_TEST_MODE=1 mais SD_PRODUCTION=1 → conflit dangereux
+    if os.environ.get("SD_PRODUCTION", "0") == "1":
+        raise RuntimeError(
+            "SD_TEST_MODE=1 et SD_PRODUCTION=1 sont incompatibles — "
+            "refus de démarrer : des paramètres de test ne doivent jamais "
+            "pénétrer en production."
+        )
 
 
 @lru_cache
