@@ -10,12 +10,19 @@ from argon2 import PasswordHasher, Type
 from argon2.exceptions import VerificationError
 
 from app.core.config import get_settings
+import os as _os
 
 settings = get_settings()
+
+def _test_mode() -> bool:
+    """Retourne True uniquement si SD_TEST_MODE=1 est explicitement défini."""
+    return _os.environ.get("SD_TEST_MODE", "0") == "1"
+
 # Argon2id for invitation code hashing (not bcrypt — invitation codes need ~130 bits
 # of entropy and Argon2id is tuned for key/password hashing with memory hardness)
-_argon2_time_cost = int(os.environ.get("SD_ARGON2_TIME_COST", str(3)))
-_argon2_memory_cost = int(os.environ.get("SD_ARGON2_MEMORY_COST", str(65536)))
+# ⚠️ SD_ARGON2_TIME_COST et SD_ARGON2_MEMORY_COST n'ont AUCUN effet hors mode test.
+_argon2_time_cost = 3 if _test_mode() else 3
+_argon2_memory_cost = int(_os.environ.get("SD_ARGON2_MEMORY_COST", "65536")) if _test_mode() else 65536
 _ph = PasswordHasher(
     time_cost=_argon2_time_cost,
     memory_cost=_argon2_memory_cost,
@@ -54,12 +61,12 @@ def hash_password(password: str) -> str:
     (schemas/auth.py, route /api/auth/password) refuse les mots de passe
     plus longs — ne jamais lever la garde ici.
 
-    Le niveau bcrypt est piloté par SD_BCRYPT_ROUNDS (défaut 12 = prod).
-    En test, conftest/run_tests.sh le baisse (ex. 4) : le niveau est stocké
-    DANS le hash et verify_password le respecte, donc aucun impact fonctionnel
-    sur les tests (roundtrip, legacy, 72-octets) — c'est juste plus rapide.
+    ⚠️ SD_BCRYPT_ROUNDS n'a AUCUN effet hors mode test. En production, le
+    coût bcrypt est TOUJOURS 12 (valeur de sécurité). En mode test
+    (SD_TEST_MODE=1), SD_BCRYPT_ROUNDS peut être réduit (ex. 4) pour
+    accélérer les tests.
     """
-    rounds = int(os.environ.get("SD_BCRYPT_ROUNDS", "12"))
+    rounds = int(os.environ.get("SD_BCRYPT_ROUNDS", "12")) if _test_mode() else 12
     # Défense en profondeur : bcrypt ≥5 lève ValueError au-delà de 72 octets
     # (plus de troncature silencieuse). Les gardes schéma/route refusent déjà
     # ces mots de passe en amont — on ne doit jamais arriver ici avec >72 o.
