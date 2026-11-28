@@ -5,11 +5,12 @@ All notable changes to this project are documented in this file.
 ## [2026.11.012] — 2026-11-27
 
 ### 🔒 Sécurité
-- **Anti-spoofing `CF-Connecting-IP`** — Traefik supprime désormais l'en-tête `CF-Connecting-IP` fourni par le client (middleware `sd-strip-cf`). Seul Cloudflare ajoute cet en-tête légitimement, empêchant un client accédant directement à l'origin (contournant Cloudflare) de falsifier son adresse IP. Sans ce correctif, l'origin `87.106.129.203` était accessible directement et le spoofing de `CF-Connecting-IP` permettait de contourner le middleware `reject_direct_access` du backend.
+- **Anti-spoofing `CF-Connecting-IP`** — Traefik supprime désormais l'en-tête `CF-Connecting-IP` fourni par le client (middleware `sd-strip-cf`). Seul Cloudflare ajoute cet en-tête légitimement, empêchant un client accédant directement à l'origin (contournant Cloudflare) de falsifier son adresse IP. Sans ce correctif, le spoofing de `CF-Connecting-IP` permettait de contourner le middleware `reject_direct_access` du backend.
 - **Tests proxy** — ajout de `TestProxySecurity` vérifiant le comportement du middleware `X-Real-Client-IP` (403 sans header, exempté `/api/health`).
 
 ### 🔧 Correctif
 - **Alignement versions frontend** — `Footer.tsx` et `VersionCheck.tsx` alignés sur `2026.11.011` → `2026.11.012`.
+- **Retrait IP de l'origin** — l'adresse IP de l'origin a été retirée du CHANGELOG `.012` et bloquée via nftables DOCKER-USER (port 443 uniquement depuis Cloudflare).
 
 ## [2026.11.011] — 2026-11-27
 
@@ -22,17 +23,49 @@ All notable changes to this project are documented in this file.
 
 ### 🔧 Correctif
 - **CI tests** — injection `SD_TEST_MODE` dans `.github/workflows/tests.yml`, timeouts ajustés.
-
-
-### 🔒 Sécurité
-- **MFA token version check** — `/mfa/login` compare maintenant le claim `ver` du jeton temporaire MFA avec `user.token_version` actuel. Un jeton émis avant une révocation de jetons (via `/auth/revoke-user` ou suppression membre) est immédiatement invalidé, empêchant un défi MFA déjà ouvert de survivre à une révocation.
-
 ## [2026.11.006] — 2026-11-25
 
 ### 🔒 Sécurité
 - **Rate-limit par IP réelle derrière Traefik** — le pair direct de nginx (Traefik) avait le même compteur pour tous les clients. Nginx complète désormais l'en-tête `X-Forwarded-For` (append au lieu d'écraser) ; le backend lit la dernière valeur de la chaîne → IP réelle du client. Chaque client a sa propre clé de rate-limit, une rafale de tentatives ne bloque plus les connexions de toute l'instance.
 
 ## [2026.11.004] — 2026-11-24
+
+### 🔒 Sécurité
+- **Résultats d'élection protégés** — `GET /elections/{id}/results` renvoie maintenant **403** quand le scrutin n'est pas clôturé (message en français). Les totaux par candidat et les répartition de sièges ne sont plus accessibles pendant la phase de vote, empêchant les résultats en temps réel d'influencer les votants restants. Ajout du test `test_results_blocked_before_close`.
+
+## [2026.11.007] — 2026-11-26
+
+### 🔒 Sécurité — Élections
+- **Séparation lecture/écriture des routes de vote** — `GET /api/elections/{id}/results` ne retourne plus que les totaux (lecture) ; `POST /api/elections/{id}/vote` est la seule route en écriture. Un token sans scope `elections:write` est refusé (403) sur les opérations de vote, même s'il peut lire les résultats.
+
+## [2026.11.008] — 2026-11-26
+
+### 🔧 Build
+- **Format VERSION corrigé pour PyInstaller** — le build PyInstaller attend `NNN.NN.NNN` ; le fichier `VERSION` est maintenant `2026.11.008` (3 segments, pas de suffixe). Le frontend (`VersionCheck.tsx`, `Footer.tsx`, `package.json`) est synchronisé.
+
+## [2026.11.009] — 2026-11-27
+
+### 🔒 Sécurité — SMTP
+- **Chiffrement AES-256-GCM des mots de passe SMTP** — les `smtp_password` stockés en base sont maintenant chiffrés avec la clé d'instance (`AES-256-GCM`). La migration `20261127_0010_encrypt_smtp` chiffre les mots de passe plaintext existants. L'application déchiffre au démarrage et au POST `/api/instance/smtp-test`.
+
+### 🔧 Build
+- **Synchronisation des références de version** — `package.json`, `VersionCheck.tsx`, `Footer.tsx`, `README.md` et `dist/` sont mis à jour vers `2026.11.009`.
+
+## [2026.11.010] — 2026-11-27
+
+### 🔧 Dépendances
+- **Dépendance `cryptography` manquante ajoutée** — `backend/app/services/updates.py` utilise `cryptography` pour le déchiffrement SMTP ; ajoutée à `requirements.txt`.
+
+## [2026.11.013] — 2026-11-27
+
+### 🔧 Build — Dockerfiles
+- **Backend Dockerfile** — remplacement de `COPY . .` par `COPY backend/requirements.txt`, `COPY backend/app`, et `COPY VERSION`. Le contexte de build est limité à `./backend`.
+- **Frontend Dockerfile** — les COPY sont limités à `frontend/` ; `package.json`, `package-lock.json`, et le code source sont copiés explicitement.
+
+## [2026.11.014] — 2026-11-27
+
+### 🔧 CI — Tests
+- **Job `version-check` dans `tests.yml`** — le grep de `2026\.\d{2}\.\d{3}` exclut maintenant `/tests/`, `/node_modules/`, et `/dist/` pour éviter les faux positifs sur les versions en dur dans les fichiers de test.
 
 ### 🔒 Sécurité
 - **Résultats d'élection protégés** — `GET /elections/{id}/results` renvoie maintenant **403** quand le scrutin n'est pas clôturé (message en français). Les totaux par candidat et les répartition de sièges ne sont plus accessibles pendant la phase de vote, empêchant les résultats en temps réel d'influencer les votants restants. Ajout du test `test_results_blocked_before_close`.
