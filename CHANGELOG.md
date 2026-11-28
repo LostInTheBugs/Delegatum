@@ -2,6 +2,20 @@
 
 All notable changes to this project are documented in this file.
 
+## [2026.11.015] — 2026-11-28
+
+### 🔒 Sécurité
+- **`SD_TEST_MODE` / `SD_PRODUCTION`** — le backend refuse de démarrer en mode test quand `SD_PRODUCTION=1` et inversement. bcrypt et Argon2id sont isolés derrière ce garde ; les paramètres de hachage coûteux sont réservés au mode test uniquement.
+- **Garde `SD_PRODUCTION=1` dans `docker-compose`** — activation explicite pour les déploiements, empêchant un démarrage accidentel en mode test.
+
+### 🛠 Correctifs
+- **Centralisation de la version** — `VERSION` est la source unique ; le frontend, le backend et les manifests sont synchronisés automatiquement.
+- **Correctifs Docker** — builds backend/frontend réparés, `nginx.conf` et `vite.config.ts` alignés.
+- **CHANGELOG `.011`–`.014`** — doublons supprimés, entrées `.013` et `.014` réécrites à partir du git log.
+
+### 📝 Documentation
+- **Règles nftables Cloudflare** — documentation des chaînes `DOCKER-USER` et des règles de filtrage dans `doc/`.
+
 ## [2026.11.012] — 2026-11-27
 
 ### 🔒 Sécurité
