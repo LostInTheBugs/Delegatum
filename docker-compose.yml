@@ -1,6 +1,10 @@
 services:
   backend:
-    build: ./backend
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      args:
+        VERSION: ${VERSION:-2026.11.010}
     container_name: sd-backend
     restart: unless-stopped
     environment:
@@ -15,7 +19,11 @@ services:
       - sd-net
 
   frontend:
-    build: ./frontend
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VERSION: ${VERSION:-2026.11.010}
     container_name: sd-frontend
     restart: unless-stopped
     depends_on:

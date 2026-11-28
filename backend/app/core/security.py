@@ -14,9 +14,11 @@ from app.core.config import get_settings
 settings = get_settings()
 # Argon2id for invitation code hashing (not bcrypt — invitation codes need ~130 bits
 # of entropy and Argon2id is tuned for key/password hashing with memory hardness)
+_argon2_time_cost = int(os.environ.get("SD_ARGON2_TIME_COST", str(3)))
+_argon2_memory_cost = int(os.environ.get("SD_ARGON2_MEMORY_COST", str(65536)))
 _ph = PasswordHasher(
-    time_cost=3,        # 3 iterations
-    memory_cost=65536,  # 64 MiB
+    time_cost=_argon2_time_cost,
+    memory_cost=_argon2_memory_cost,
     parallelism=1,
     hash_len=32,
     type=Type.ID,          # Argon2id

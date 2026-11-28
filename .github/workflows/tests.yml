@@ -19,10 +19,21 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
+      - name: Check hardcoded versions (excluding tests/)
+        working-directory: backend
+        run: |
+          FOUND=$(grep -rn '2026\.\d\{2\}\.\d\{3\}' . --include='*.py' --exclude-dir=tests 2>/dev/null || true)
+          if [ -n "$FOUND" ]; then
+            echo "::error::Hardcoded version found (excluding tests/):"
+            echo "$FOUND"
+            exit 1
+          fi
+          echo "OK — no hardcoded versions outside tests/"
       - name: Run backend tests
         working-directory: backend
         env:
           SD_TEST_MODE: "1"
+          SD_BCRYPT_ROUNDS: "4"
         run: python -m pytest -q
 
   frontend:

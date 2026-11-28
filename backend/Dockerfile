@@ -7,10 +7,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     gcc libpq-dev openssl && \
     rm -rf /var/lib/apt/lists/*
 
+# Copy only what's needed — context is ./backend
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY . .
+COPY app .
+
+# Inject VERSION from build arg (docker-compose passes it)
+ARG VERSION=2026.11.010
+RUN echo "$VERSION" > /app/VERSION
 
 # Generate a proper secret key at build time (override via SD_SECRET_KEY env var)
 RUN python -c "import secrets; print(f'SECRET_KEY={secrets.token_hex(32)}')" > /app/.env
