@@ -123,7 +123,6 @@ jobs:
           asset_name: Delegatum-Windows.zip
           tag: ${{ github.ref_name }}
           overwrite: true
-          body: "Delegatum Desktop for Windows — unzip and run Delegatum.exe"
 
   macos:
     runs-on: macos-latest      # arm64 (Apple Silicon)
@@ -238,4 +237,3 @@ jobs:
           asset_name: Delegatum-macOS.zip
           tag: ${{ github.ref_name }}
           overwrite: true
-          body: "Delegatum Desktop for macOS — right-click Delegatum.app → Open, then double-click"
