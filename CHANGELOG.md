@@ -58,17 +58,21 @@ All notable changes to this project are documented in this file.
 
 ## [2026.11.013] — 2026-11-27
 
-### 🔧 Build — Dockerfiles
-- **Backend Dockerfile** — remplacement de `COPY . .` par `COPY backend/requirements.txt`, `COPY backend/app`, et `COPY VERSION`. Le contexte de build est limité à `./backend`.
-- **Frontend Dockerfile** — les COPY sont limités à `frontend/` ; `package.json`, `package-lock.json`, et le code source sont copiés explicitement.
+### 🛠 Correctifs CI/CD
+- **`frontend/nginx.conf`** — ajout de `wasm-unsafe-eval` à la CSP (correction du crash du démo WebAssembly).
+- **`.github/workflows/desktop-build.yml`** — ajout de l'en-tête `X-Real-Client-IP` à tous les appels `curl`/`Invoke-WebRequest` du smoke test bureau.
+- **`.github/workflows/desktop-build.yml`** — correction de la condition de course : le smoke test attend désormais que `url.txt` soit non vide avant de continuer.
+
+### 🔧 Métadonnées
+- **`VERSION`**, **`backend/app/core/version.py`**, **`frontend/index.html`**, **`frontend/package.json`**, **`frontend/src/components/Footer.tsx`**, **`frontend/src/components/VersionCheck.tsx`** — passage à la version 2026.11.013.
 
 ## [2026.11.014] — 2026-11-27
 
-### 🔧 CI — Tests
-- **Job `version-check` dans `tests.yml`** — le grep de `2026\.\d{2}\.\d{3}` exclut maintenant `/tests/`, `/node_modules/`, et `/dist/` pour éviter les faux positifs sur les versions en dur dans les fichiers de test.
+### 🛠 CI/CD
+- **`.github/workflows/desktop-build.yml`** — ajout de la permission `contents: write` (correction de l'upload de la release).
 
-### 🔒 Sécurité
-- **Résultats d'élection protégés** — `GET /elections/{id}/results` renvoie maintenant **403** quand le scrutin n'est pas clôturé (message en français). Les totaux par candidat et les répartition de sièges ne sont plus accessibles pendant la phase de vote, empêchant les résultats en temps réel d'influencer les votants restants. Ajout du test `test_results_blocked_before_close`.
+### 🔧 Métadonnées
+- **`VERSION`**, **`backend/app/core/version.py`**, **`frontend/index.html`**, **`frontend/package.json`**, **`frontend/src/components/Footer.tsx`**, **`frontend/src/components/VersionCheck.tsx`** — passage à la version 2026.11.014.
 
 ## [2026.11.003-c1] — 2026-11-08
 
