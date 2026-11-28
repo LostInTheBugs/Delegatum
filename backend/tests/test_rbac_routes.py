@@ -54,14 +54,6 @@ def _cleanup():
 atexit.register(_cleanup)
 
 
-@pytest.fixture(autouse=True)
-def setup_db():
-    Base.metadata.create_all(bind=engine)
-    reset_rate_limits()
-    yield
-    Base.metadata.drop_all(bind=engine)
-
-
 @pytest.fixture
 def client():
     return TestClient(app)

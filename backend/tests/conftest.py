@@ -5,6 +5,8 @@ import atexit
 import pytest
 from fastapi.testclient import TestClient
 
+from sqlalchemy import text
+
 
 def _login(client, email, password, captcha_id, captcha_answer):
     r = client.post("/api/auth/login", json={
@@ -13,6 +15,7 @@ def _login(client, email, password, captcha_id, captcha_answer):
     })
     assert r.status_code == 200, f"Login failed: {r.json()}"
     return r.json()["access_token"]
+
 
 # ── Set test DB BEFORE importing app ──────────────────────────────
 _db_fd, _db_path = tempfile.mkstemp(suffix=".db", prefix="sd_test_")
@@ -30,7 +33,7 @@ os.environ["SD_UPDATE_LOOP"] = "0"
 os.makedirs(os.environ["SD_EMAIL_DIR"], exist_ok=True)
 
 from app.main import app
-from app.core.database import SessionLocal, Base, engine
+from app.core.database import SessionLocal, Base, engine, get_db
 from app.core.ratelimit import reset_rate_limits
 from tests.helpers import fetch_captcha
 
@@ -49,6 +52,51 @@ def _cleanup():
 
 
 atexit.register(_cleanup)
+
+
+# ── Truncate all tables (FK-safe order) ────────────────────────────
+# sorted_tables = topological sort by SQLAlchemy; reversed → children first (FK-safe)
+
+
+def _truncate_all():
+    """Truncate every mapped table.
+
+    Tables are deleted in reverse topological order (children before parents)
+    so that DELETE statements are compatible with foreign-key constraints.
+    """
+    sess = SessionLocal()
+    try:
+        for table in reversed(Base.metadata.sorted_tables):
+            sess.execute(text(f"DELETE FROM {table.name}"))
+        sess.commit()
+    finally:
+        sess.close()
+
+
+# ── Fixtures ───────────────────────────────────────────────────────
+
+@pytest.fixture(scope="session", autouse=True)
+def _create_schema():
+    """Create tables once per session (temporary file-based SQLite)."""
+    Base.metadata.create_all(bind=engine)
+    reset_rate_limits()
+    yield
+
+
+@pytest.fixture(autouse=True)
+def setup_db():
+    """Per-test isolation: truncate all data, no DDL.
+
+    No dependency_overrides — all code uses SessionLocal() natively.
+    SQLite file-based DB ensures committed data is visible across
+    connections, so fixture data created via route handlers is
+    immediately readable by SessionLocal().
+    """
+    _truncate_all()
+    reset_rate_limits()
+    yield
+    # Cleanup: truncate again (belt-and-suspenders)
+    _truncate_all()
 
 
 @pytest.fixture
@@ -154,16 +202,6 @@ def org_with_users(client):
         "tom_token": ttok,
         "other_token": other_token,
     }
-
-
-
-@pytest.fixture(autouse=True)
-def setup_db():
-    """Recreate tables before each test for isolation."""
-    Base.metadata.create_all(bind=engine)
-    reset_rate_limits()
-    yield
-    Base.metadata.drop_all(bind=engine)
 
 
 @pytest.fixture
