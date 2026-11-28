@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented in this file.
 
+## [2026.11.016] — 2026-11-28
+
+### 🚀 Performance
+- **Accélération de la suite de tests backend** — schéma créé une fois par session pytest, tables vidées à chaque test dans l'ordre compatible avec les clés étrangères, suppression de la fixture locale redondante de `test_rbac_routes`, durée locale ~23 min → ~2 min 30, aucun test supprimé ni ignoré.
+
 ## [2026.11.015] — 2026-11-28
 
 ### 🔒 Sécurité
