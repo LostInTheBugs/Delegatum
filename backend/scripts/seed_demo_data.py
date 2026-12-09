@@ -1,7 +1,7 @@
 """Seed des données d'exemple pour la démo (org "demo").
 
 Demande Fred 2026-08-20 : la démo doit montrer des exemples concrets —
-réunions, consultations, activités délégués, stats, affichage, élection.
+réunions, consultations, activités délégués, stats, affichage.
 
 Idempotent : ne crée RIEN si l'org a déjà des réunions (un seed précédent
 existe). À lancer APRÈS seed.sh (qui crée les comptes), dans le conteneur :
@@ -20,7 +20,6 @@ from app.core.database import SessionLocal
 from app.models import Organization, User, DelegateActivity, NoticePost, ComplianceEvent, WorkforceStat, VaultKey
 from app.models.meeting import Meeting, MeetingPoint, MeetingInvitee, MeetingStatus, InviteeStatus
 from app.models.consultation import Consultation, ConsultationStatus, ConsultationCategory
-from app.models.election import Election, ElectionStatus, ElectionCandidate
 from app.models.time_entry import TimeEntry
 
 ORG_SLUG = "demo"
@@ -162,29 +161,6 @@ def main() -> int:
         ]:
             db.add(TimeEntry(user_id=u.id, date=now - timedelta(days=3), hours=hours, category=cat, description=desc))
         print("[seed-demo] heures du mois créées (Sophie 6h, Marc 3h)")
-
-        # ── Élection en cours (candidatures ouvertes)
-        election = Election(
-            organization_id=org.id, created_by_id=sophie.id,
-            title="Renouvellement de la délégation — mandat 2026-2031",
-            election_date=datetime(2027, 2, 15, 8, 0),
-            candidate_deadline=datetime(2026, 12, 15),
-            status=ElectionStatus.announced,
-            notes="Renouvellement intégral (Art. L.413-1/2). Candidatures ouvertes jusqu'au 15 décembre 2026.",
-        )
-        db.add(election)
-        db.flush()
-        db.add(ElectionCandidate(
-            election_id=election.id, user_id=sophie.id, full_name="Sophie Muller",
-            list_label="Liste Unia", birth_date=datetime(1988, 3, 12), hire_date=datetime(2014, 1, 5),
-            declared_not_excluded=True,
-        ))
-        db.add(ElectionCandidate(
-            election_id=election.id, user_id=marc.id, full_name="Marc Weber",
-            list_label="Liste Unia", birth_date=datetime(1985, 7, 21), hire_date=datetime(2012, 2, 1),
-            declared_not_excluded=True,
-        ))
-        print("[seed-demo] élection annoncée avec 2 candidats (Sophie, Marc)")
 
         db.commit()
         print("[seed-demo] ✅ données d'exemple en place")

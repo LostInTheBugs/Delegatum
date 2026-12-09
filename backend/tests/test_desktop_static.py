@@ -43,7 +43,7 @@ def test_serves_index_and_assets(tmp_path):
 
 def test_spa_fallback_for_client_routes(tmp_path):
     c = _client(_build_static(tmp_path))
-    for route in ("/dashboard", "/login", "/elections/42"):
+    for route in ("/dashboard", "/login", "/meetings/42"):
         r = c.get(route)
         assert r.status_code == 200, route
         assert "Delegatum" in r.text, route

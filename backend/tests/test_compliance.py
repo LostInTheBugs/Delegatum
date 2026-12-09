@@ -17,7 +17,7 @@ def test_overview_readable_by_member_and_employee(client, org_with_users):
     assert r.status_code == 200
     keys = [i["key"] for i in r.json()["items"]]
     for expected in ("meetings", "plenary", "workforce", "consultations", "minutes",
-                     "designations", "names", "elections", "eco", "notices"):
+                     "designations", "names", "renewal", "eco", "notices"):
         assert expected in keys, keys
     # Statuses valides
     for i in r.json()["items"]:

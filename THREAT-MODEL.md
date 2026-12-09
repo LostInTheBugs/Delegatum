@@ -23,7 +23,6 @@ Both shapes store the same kinds of data:
 | Shared-minute envelopes (`/p/<token>`) | Yes (DEK wrapped under the one-time read code) | Read code = 12 chars, 30-symbol alphabet (~59 bits); 14-day link expiry |
 | Safety & health register (Art. L.414-14) | **No** — stored in clear (legal register, must be readable/printable for the ITM) | Integrity is provided by the chained journal + seals, not by secrecy |
 | Members, hours, meetings, consultations, notices, emails queue | No | Ordinary personal data of the delegation |
-| Election choices | Structurally anonymous — only per-candidate aggregated tallies exist, no per-voter row | By construction, not by policy |
 
 **Integrity of the safety register**: every action (create / countersign / void / seal) is appended to a SHA-256 hash-chained journal (`backend/app/services/register_chain.py`), surfaced live in the UI, and the board can **seal** the register at any time (daily automatic seal included): a seal freezes {event count, chain fingerprint} and gets a **RFC 3161 timestamp** from a public authority (DigiCert/Sectigo) plus an emailed copy to the board. The public `/verify` page re-checks an exported integrity dossier entirely in the browser.
 

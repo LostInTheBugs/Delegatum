@@ -7,7 +7,8 @@ Verwaltungstool für **Personal- bzw. Mitarbeiterdelegationen** in Luxemburg (Ar
 - 🔐 **Ihre Daten bleiben bei Ihnen**: selbst gehostet (Docker) oder **Desktop-Anwendung** für Windows/macOS — keine Cloud, kein Online-Konto, keine Telemetrie.
 - 🛡️ **Sicherheits-/Gesundheitsregister** (Art. L.414-14): Feststellungen mit Gegenzeichnung des Servicechefs, **verkettetes Integritätsjournal** (Stornierung mit Begründung statt Löschung), **ITM-Dossier** (druckbares PDF + Integritäts-JSON + CSV), **zeitgestempelte Siegel (RFC 3161)** und öffentliche Prüfseite — für die Arbeitsinspektion gedacht.
 - 🔏 **Sitzungsprotokolle im Browser verschlüsselt** (AES-256-GCM): der Server sieht nie Klartext; Tresor per Passwort und Wiederherstellungsschlüssel geschützt.
-- 👥 Sitzungen und Protokolle, Delegationsstunden (L.415-5), Konsultationen (L.414-3), Statistiken, Wahlen (strukturell anonyme Stimmabgabe), Anschlagbrett, Jahresbericht als PDF.
+- 👥 Sitzungen und Protokolle, Delegationsstunden (L.415-5), Konsultationen (L.414-3), Statistiken, Anschlagbrett, Jahresbericht als PDF.
+- 🗳️ **Keine Sozialwahlen** (Modul in 2026.12.001 entfernt): Die Anweisungen der ITM schreiben eine geheime Wahl an der Urne vor (L.413-1 bis L.413-6). Das Compliance-Cockpit erinnert weiterhin an das Erneuerungsfenster (L.413-2).
 - 🌍 Oberfläche in fünf Sprachen: **FR / EN / DE / PT / LB**.
 
 ## Ausprobieren, installieren
@@ -44,7 +45,7 @@ Der Port kann über die Umgebungsvariable `SD_PORT` in allen Kontexten (Docker, 
 | `egalite` | Dashboard, Domänenaktivitäten (nur Gleichstellung), Stunden, Schulung/ Schutz |
 | `sst,egalite` | Dashboard, Domänenaktivitäten (beide), Stunden, Schulung/ Schutz, Sicherheitsregister (falls `sst`) |
 
-Im Delegierten-nur-Profil (`sst`, `egalite` oder `sst,egalite`) sind folgende Module ausgeblendet: Sitzungen/Protokolle/Tresor/Archiv, Wahlen, Konsultationen, Statistiken, Anschlagbrett, Compliance, Kontakt. Die verbleibenden Funktionen sind: Dashboard, Aktivitäten der Profil-domain(en), Stunden, Schulung/Schutz, und Sicherheitsregister (nur wenn `sst`).
+Im Delegierten-nur-Profil (`sst`, `egalite` oder `sst,egalite`) sind folgende Module ausgeblendet: Sitzungen/Protokolle/Tresor/Archiv, Konsultationen, Statistiken, Anschlagbrett, Compliance, Kontakt. Die verbleibenden Funktionen sind: Dashboard, Aktivitäten der Profil-domain(en), Stunden, Schulung/Schutz, und Sicherheitsregister (nur wenn `sst`).
 
 ## Zugriffsrechte (RBAC)
 

@@ -15,7 +15,6 @@ import MinutesArchive from './pages/MinutesArchive'
 import DelegateActivities from './pages/DelegateActivities'
 import NoticeBoard from './pages/NoticeBoard'
 import ComplianceBoard from './pages/ComplianceBoard'
-import Elections from './pages/Elections'
 import { FormationPage, SafetyRegisterPage, ProtectionPage } from './pages/LegalPages'
 import Notifications from './pages/Notifications'
 import ShareView from './pages/ShareView'
@@ -46,7 +45,6 @@ export default function App() {
       <Route path="/delegate-activities" element={<ModuleRoute module="delegate_activities"><DelegateActivities /></ModuleRoute>} />
       <Route path="/notices" element={<ModuleRoute module="notices"><NoticeBoard /></ModuleRoute>} />
       <Route path="/compliance" element={<ModuleRoute module="compliance"><ComplianceBoard /></ModuleRoute>} />
-      <Route path="/elections" element={<ModuleRoute module="elections"><Elections /></ModuleRoute>} />
       <Route path="/formation" element={<ModuleRoute module="legal"><FormationPage /></ModuleRoute>} />
       <Route path="/safety-register" element={<ModuleRoute module="safety_register"><SafetyRegisterPage /></ModuleRoute>} />
       <Route path="/protection" element={<ModuleRoute module="legal"><ProtectionPage /></ModuleRoute>} />

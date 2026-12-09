@@ -50,7 +50,7 @@ en bas de chaque page.
 VOS DONNÉES
 -----------
 Tout est dans le dossier « data », à côté de Delegatum.app :
-   - delegatum.db   : la base (membres, réunions, PV, élections, heures…) ;
+   - delegatum.db   : la base (membres, réunions, PV, heures…) ;
    - .secret_key    : clé de signature locale — ne pas la partager ;
    - emails/        : notifications préparées (fichiers .eml à envoyer).
 

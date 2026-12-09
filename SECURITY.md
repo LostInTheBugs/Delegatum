@@ -34,8 +34,10 @@ default deployment configuration), including its cryptographic claims:
 
 - vault confidentiality (client-side AES-256-GCM, Argon2id-wrapped DEK);
 - register integrity (SHA-256 journal, RFC 3161 seals, `/verify` page);
-- authentication & authorization (JWT, MFA, roles, revocation);
-- ballot anonymity (structural, aggregated tallies only).
+- authentication & authorization (JWT, MFA, roles, revocation).
+
+Delegatum does not provide electronic voting: the social-elections module was
+removed in 2026.12.001 (ITM requires a secret ballot at the polling station).
 
 **Out of scope:** misconfigured self-hosted deployments beyond the defaults we
 ship; findings that require physical access to an unlocked device; social

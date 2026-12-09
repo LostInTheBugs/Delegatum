@@ -21,7 +21,6 @@ Une délégation du personnel traite des données de salariés sans avoir de ser
 | Réunions et procès-verbaux | Membres ; direction (sections partagées) | Présence, ordre du jour, PV | Mission légale (L.415-6 s.) | Mandature + 5 ans |
 | Registre sécurité & santé | Délégué S&S, chefs de service (contreseing) | Constats, lieux, dates, suites (peut contenir des données de santé/incidents) | Mission légale (L.414-14) ; consultation ITM | Mandature + 5 ans (à valider) |
 | Consultations de l'employeur | Membres | Avis, échanges, délais | Mission légale (L.414-3) | 5 ans |
-| Élections | Salariés | Candidatures ; résultats agrégés (vote structurellement anonyme — aucun lien votant/choix) | Mission légale (L.413-1 s.) | Jusqu'à la fin des contestations + 5 ans |
 | Tableau d'affichage virtuel | Tout le personnel | Communications de la délégation (lecture seule pour le personnel) | Intérêt légitime (information du personnel) | Mandature |
 | Notifications par email | Membres, invités | Adresses, contenus (.eml/SMTP) | Mission légale / intérêt légitime | 12 mois |
 | Journal de sécurité et sauvegardes | Utilisateurs | Journaux techniques, sauvegardes chiffrées | Intérêt légitime (sécurité) | 30 jours (rotation) |

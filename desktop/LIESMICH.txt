@@ -53,7 +53,7 @@ IHRE DATEN
 ----------
 Alles liegt im Ordner « data » neben Delegatum.exe:
    - delegatum.db   : die Datenbank (Mitglieder, Sitzungen, Protokolle,
-                      Wahlen, Stunden …);
+                      Stunden …);
    - .secret_key    : lokaler Signaturschlüssel — nicht weitergeben;
    - emails\        : vorbereitete Benachrichtigungen (.eml-Dateien).
 

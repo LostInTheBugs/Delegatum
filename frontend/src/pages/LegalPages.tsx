@@ -322,7 +322,6 @@ export function ProtectionPage() {
                 <tr key={i} style={{ borderBottom: '1px solid var(--gray-200)' }}>
                   <td style={{ padding: 6 }}>
                     {p.name}
-                    {p.kind === 'candidate' && <span style={{ fontSize: '.72rem', color: 'var(--gray-600)' }}> · {p.election}</span>}
                   </td>
                   <td style={{ padding: 6 }}>{t(`protection.role_${p.kind}`)}</td>
                   <td style={{ padding: 6 }}>{p.protected_until ? new Date(p.protected_until).toLocaleDateString() : '—'}</td>

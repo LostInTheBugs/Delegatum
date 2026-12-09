@@ -22,7 +22,8 @@ def test_modules_default_all_enabled(client, org_with_users):
         "Authorization": f"Bearer {org_with_users['marc_token']}"})
     assert r.status_code == 200
     mods = r.json()["modules"]
-    assert "elections" in mods and "time_tracking" in mods and "contact" in mods
+    assert "elections" not in mods  # module retiré (2026.12.001)
+    assert "notices" in mods and "time_tracking" in mods and "contact" in mods
     assert len(mods) >= 9
 
 
@@ -31,18 +32,18 @@ def test_modules_update_admin_only(client, org_with_users):
     # membre simple (tom) → 403
     r = client.put("/api/organization/modules", headers={
         "Authorization": f"Bearer {org_with_users['tom_token']}"},
-        json={"modules": ["elections"]})
+        json={"modules": ["notices"]})
     assert r.status_code == 403
     # admin (sophie) → 200
     r = client.put("/api/organization/modules", headers={
         "Authorization": f"Bearer {org_with_users['sophie_token']}"},
-        json={"modules": ["elections", "contact"]})
+        json={"modules": ["notices", "contact"]})
     assert r.status_code == 200
-    assert r.json()["enabled_modules"] == ["elections", "contact"]
+    assert r.json()["enabled_modules"] == ["notices", "contact"]
     # module inconnu → 422
     r = client.put("/api/organization/modules", headers={
         "Authorization": f"Bearer {org_with_users['sophie_token']}"},
-        json={"modules": ["elections", "hack_module"]})
+        json={"modules": ["notices", "hack_module"]})
     assert r.status_code == 422
 
 
@@ -50,9 +51,6 @@ def test_disabled_module_blocks_routes(client, org_with_users):
     """Module désactivé → 403 sur TOUTES les routes du router."""
     _set_modules(org_with_users["org_id"], ["contact"])
     h = {"Authorization": f"Bearer {org_with_users['marc_token']}"}
-    # élections
-    assert client.get("/api/elections", headers=h).status_code == 403
-    assert client.post("/api/elections", headers=h, json={}).status_code == 403
     # mes heures
     assert client.get("/api/time", headers=h).status_code == 403
     assert client.get("/api/time/summary", headers=h).status_code == 403
@@ -134,3 +132,12 @@ def test_contact_update(client, org_with_users):
     r3 = client.put("/api/organization", headers=h_admin, json={"contact_email": ""})
     assert r3.json()["contact_email"] is None
     assert r3.json()["contact_phone"] == "+352 12 34 56"  # inchangé
+
+
+def test_elections_module_removed(client, org_with_users):
+    """Module élections retiré : plus de route, plus activable."""
+    h = {"Authorization": f"Bearer {org_with_users['sophie_token']}"}
+    assert client.get("/api/elections", headers=h).status_code == 404
+    assert client.post("/api/elections", headers=h, json={}).status_code in (404, 405)
+    r = client.put("/api/organization/modules", headers=h, json={"modules": ["elections"]})
+    assert r.status_code == 422

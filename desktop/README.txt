@@ -51,8 +51,7 @@ integrity file » (bottom of every page).
 YOUR DATA
 ---------
 Everything lives in the « data » folder, next to Delegatum.exe:
-   - delegatum.db   : the database (members, meetings, minutes, elections,
-                      hours …);
+   - delegatum.db   : the database (members, meetings, minutes, hours …);
    - .secret_key    : local signing key — do not share it;
    - emails\        : prepared notifications (.eml files to send).
 

@@ -616,14 +616,14 @@ def scan_compliance_reminders(db: Session, base_url: str = "", today: date | Non
     L.415-7 (aucune depuis 12 mois en octobre-décembre), statistiques L.414-3
     (S1/S2 non publiés après mi-janvier / mi-juillet), rapports éco-financiers
     L.414-5 (≥150 salariés, <2 en novembre-décembre), renouvellement L.413-2
-    (fenêtre 1er février-31 mars de la 5e année, sans élection enregistrée).
+    (fenêtre 1er février-31 mars de l'année de fin de mandat ; le rappel cesse
+    dès que la date de fin de mandat est mise à jour après les élections).
 
     Idempotent : queue_email déduplique (org, type, destinataire, payload —
     le payload contient le jour, donc au plus 1 email par type et par jour).
     """
     from app.models.compliance import ComplianceEvent
     from app.models.workforce_stat import WorkforceStat
-    from app.models.election import Election, ElectionStatus
     from app.models.meeting import Meeting
 
     today = today or datetime.now(timezone.utc).replace(tzinfo=None).date()
@@ -702,15 +702,12 @@ def scan_compliance_reminders(db: Session, base_url: str = "", today: date | Non
             end = org.mandate_end_date
             end_date = end.date() if isinstance(end, datetime) else end
             if end_date.year == y and date(y, 2, 1) <= today <= date(y, 3, 31):
-                has_election = db.query(Election).filter(
-                    Election.organization_id == org.id,
-                    Election.status == ElectionStatus.closed.value,
-                ).first()
-                if not has_election:
-                    reminders.append((
-                        "Renouvellement des élections (L.413-2)",
-                        "Fenêtre légale ouverte (1er février – 31 mars) — aucune élection clôturée enregistrée.",
-                    ))
+                reminders.append((
+                    "Renouvellement des élections (L.413-2)",
+                    "Fenêtre légale ouverte (1er février – 31 mars) — élections sociales à organiser "
+                    "(scrutin secret à l'urne, instructions ITM). Mettez à jour la date de fin de mandat "
+                    "dans Mon organisation une fois la nouvelle délégation élue.",
+                ))
 
         if not reminders:
             continue

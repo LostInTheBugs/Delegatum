@@ -122,10 +122,10 @@ def test_sst_minutes_403(client, org_with_users, profile):
     assert r.status_code == 403
 
 
-def test_sst_elections_403(client, org_with_users, profile):
+def test_sst_notices_403(client, org_with_users, profile):
     profile("sst")
     r = client.get(
-        "/api/elections",
+        "/api/notices",
         headers={"Authorization": f"Bearer {org_with_users['sophie_token']}"},
     )
     assert r.status_code == 403
@@ -204,7 +204,7 @@ def test_put_modules_dp_ok(client, org_with_users):
     r = client.put(
         "/api/organization/modules",
         headers={"Authorization": f"Bearer {org_with_users['sophie_token']}"},
-        json={"modules": ["meetings", "elections"]},
+        json={"modules": ["meetings", "notices"]},
     )
     assert r.status_code == 200
 
@@ -233,10 +233,10 @@ def test_enabled_modules_of_sst_intersects(profile):
     from app.core.modules import enabled_modules_of
 
     profile("sst")
-    result = enabled_modules_of('["legal", "elections", "delegate_activities"]')
+    result = enabled_modules_of('["legal", "notices", "delegate_activities"]')
     assert "legal" in result
     assert "delegate_activities" in result
-    assert "elections" not in result
+    assert "notices" not in result
 
 
 def test_enabled_modules_of_null_returns_profile_modules(profile):
