@@ -601,5 +601,18 @@
   "dashboard.member_confirm_revoke": "Widerruf bestätegen",
   "dashboard.external_access_title": "Bausseisegäng",
   "dashboard.external_access_hint": "Verwaltung temporäreren Zougang vu baussenzege Memberen",
-  "dashboard.account_type": "Typ"
+  "dashboard.account_type": "Typ",
+  "verify.attribution": "Auteur an Organisatioun u jiddwer Evenement gebonnen",
+  "verify.attribution_legacy": "Evenement(er) virun 2026.12.002 ouni Auteur am Hash",
+  "verify.tsa_note": "Dës Säit kontrolléiert déi intern Kohärenz vum Dossier. D'RFC-3161-Zäitstempelen kann een onofhängeg mat openssl ts -verify kontrolléieren (Ënnerschrëft vun der Zäitstempelstell).",
+  "register.tsa_label": "Externen Zäitstempel",
+  "register.tsa_help": "Onofhängeg Kontroll vum RFC-3161-Token: Ënnerschrëft vun der Zäitstempelstell a Fangerofdrock vum versigelte Manifest. Getrennt vun der interner Kohärenz vum Register.",
+  "register.tsa_verified": "kontrolléiert (Ënnerschrëft a Fangerofdrock)",
+  "register.tsa_imprint_ok": "Fangerofdrock stëmmt, Ënnerschrëft op dësem Server net validéiert",
+  "register.tsa_mismatch": "STËMMT NET mam Sigel iwwereneen",
+  "register.tsa_invalid": "Token net liesbar",
+  "register.tsa_none": "keen Token",
+  "register.tsa_unavailable": "net kontrolléierbar (openssl feelt)",
+  "dashboard.widget_credit_delegation": "Kredit vun der Delegatioun",
+  "dashboard.widget_credit_freed": "fräigestallten Delegéierter (kee Kredit)"
 }

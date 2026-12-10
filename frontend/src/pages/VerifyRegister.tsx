@@ -74,6 +74,14 @@ export default function VerifyRegister() {
                   <span style={{ color: 'var(--red, #c62828)' }}> — {t('verify.first_broken')} : {result.firstBrokenIndex + 1}</span>
                 )}
               </li>
+              <li>{check(result.attributionOk)} {t('verify.attribution')}
+                {!result.attributionOk && (
+                  <span style={{ color: 'var(--red, #c62828)' }}> — #{result.attributionMismatches.join(', #')}</span>
+                )}
+                {result.attributionOk && result.legacyUnbound > 0 && (
+                  <span style={{ color: 'var(--gray-600)' }}> ({result.legacyUnbound} {t('verify.attribution_legacy')})</span>
+                )}
+              </li>
               <li>{check(result.projectionOk)} {t('verify.projection')}
                 {!result.projectionOk && (
                   <span style={{ color: 'var(--red, #c62828)' }}> — {t('verify.mismatches')} :
@@ -102,6 +110,7 @@ export default function VerifyRegister() {
         <div className="card" style={{ padding: 16 }}>
           <h2 style={{ fontSize: '.95rem', marginTop: 0 }}>{t('verify.howto_title')}</h2>
           <p style={{ fontSize: '.8rem', color: 'var(--gray-600)', marginBottom: 0 }}>{t('verify.howto')}</p>
+          <p style={{ fontSize: '.8rem', color: 'var(--gray-600)', marginBottom: 0 }}>{t('verify.tsa_note')}</p>
         </div>
 
         <p style={{ marginTop: 18 }}>

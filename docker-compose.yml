@@ -4,7 +4,7 @@ services:
       context: ./backend
       dockerfile: Dockerfile
       args:
-        VERSION: ${VERSION:-2026.11.010}
+        VERSION: ${VERSION:-2026.12.002}
     container_name: sd-backend
     restart: unless-stopped
     environment:
@@ -19,6 +19,15 @@ services:
       - SD_SECRET_KEY=${SD_SECRET_KEY:?SD_SECRET_KEY est obligatoire — définissez une clé aléatoire d'au moins 32 caractères (ex. openssl rand -hex 32)}
     volumes:
       - sd-data:/app/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:' + os.environ.get('SD_PORT', '8005') + '/api/health', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    # Limites indicatives pour une petite délégation (surcharger dans .env).
+    mem_limit: ${SD_BACKEND_MEM_LIMIT:-1g}
+    cpus: ${SD_BACKEND_CPUS:-1.0}
     networks:
       - sd-net
 
@@ -27,11 +36,19 @@ services:
       context: ./frontend
       dockerfile: Dockerfile
       args:
-        VERSION: ${VERSION:-2026.11.010}
+        VERSION: ${VERSION:-2026.12.002}
     container_name: sd-frontend
     restart: unless-stopped
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    mem_limit: ${SD_FRONTEND_MEM_LIMIT:-256m}
+    cpus: ${SD_FRONTEND_CPUS:-0.5}
     networks:
       - sd-net
       - traefik-public
@@ -48,13 +65,15 @@ services:
       # CF-Connecting-IP et de contourner le middleware reject_direct_access.
       # Traefik ajoute automatiquement l'IP du client à X-Forwarded-For.
       - "traefik.http.middlewares.sd-strip-cf.headers.customrequestheaders.CF-Connecting-IP=\"\""
+      # Domaines : SD_TRAEFIK_RULE dans .env, ex. Host(`delegation.exemple.lu`).
+      # Le défaut correspond à l'instance publique du projet.
       # HTTP router (redirects to HTTPS)
-      - "traefik.http.routers.sd-web.rule=Host(`delegatum.cloudfr.net`) || Host(`staffdpapp.cloudfr.net`)"
+      - "traefik.http.routers.sd-web.rule=${SD_TRAEFIK_RULE:-Host(`delegatum.cloudfr.net`) || Host(`staffdpapp.cloudfr.net`)}"
       - "traefik.http.routers.sd-web.middlewares=sd-strip-cf,sd-redirect"
       - "traefik.http.middlewares.sd-redirect.redirectscheme.scheme=https"
       - "traefik.http.middlewares.sd-redirect.redirectscheme.permanent=true"
       # HTTPS router
-      - "traefik.http.routers.sd-web-secure.rule=Host(`delegatum.cloudfr.net`) || Host(`staffdpapp.cloudfr.net`)"
+      - "traefik.http.routers.sd-web-secure.rule=${SD_TRAEFIK_RULE:-Host(`delegatum.cloudfr.net`) || Host(`staffdpapp.cloudfr.net`)}"
       - "traefik.http.routers.sd-web-secure.tls=true"
       - "traefik.http.routers.sd-web-secure.tls.certresolver=letsencrypt"
       - "traefik.http.routers.sd-web-secure.middlewares=sd-strip-cf"

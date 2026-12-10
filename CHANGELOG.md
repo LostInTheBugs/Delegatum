@@ -2,6 +2,22 @@
 
 All notable changes to this project are documented in this file.
 
+## [2026.12.002] — 2026-12-10
+
+Suite de l'audit externe de décembre 2026.
+
+### 🔒 Sécurité — registre sécurité/santé (L.414-14)
+- **Auteur lié au hash (CODE-01)** — l'identité de l'auteur (`actor_id`, `actor_name`) et l'organisation (`org_id`) font désormais partie du contenu haché de chaque événement. La vérification compare ces valeurs aux colonnes de l'événement : réattribuer un événement est détecté (`attribution_ok`). Les événements antérieurs restent valides et sont comptés à part (`attribution_legacy_unbound`). Même contrôle dans la page publique `/verify`.
+- **Pas de branche concurrente (CODE-02)** — migration `20261210_0025_register_chain_unique_link` : index unique `(organization_id, prev_hash)`, un second ajout concurrent échoue au lieu de bifurquer la chaîne. Sur PostgreSQL, la ligne de l'organisation est verrouillée avant la lecture du dernier maillon.
+- **Horodatage vérifié (CODE-03)** — le jeton RFC 3161 de chaque sceau est vérifié avec `openssl ts` : empreinte = SHA-256 du manifeste, et signature de l'autorité quand elle est reconnue (`SD_TSA_CAFILE`, défaut certifi). L'écran du registre distingue la cohérence interne et l'« horodatage externe » (vérifié / empreinte conforme / ne correspond pas / aucun jeton).
+
+### 🛠 Correctifs
+- **Crédit d'heures (L.415-5)** — le résumé mensuel n'utilise plus un forfait de 20 h par délégué : il compare les heures de toute la délégation au crédit collectif légal (crédit hebdomadaire × jours du mois / 7, arrondi à la demi-heure). Délégués libérés (≥ 250 salariés) : pas de crédit affiché. Tableau de bord et page Heures mis à jour.
+- **Docker Compose** — version par défaut alignée (2026.12.002), healthchecks backend et frontend (le frontend attend un backend sain), limites CPU/mémoire surchargeables, domaines Traefik configurables via `SD_TRAEFIK_RULE` (défaut inchangé).
+
+### 📝 Documentation
+- THREAT-MODEL : liaison de l'auteur, concurrence, vérification des horodatages, et rappel qu'un horodatage RFC 3161 n'est pas une signature du chef de service.
+
 ## [2026.12.001] — 2026-12-09
 
 ### 🗑️ Retrait

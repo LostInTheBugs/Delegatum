@@ -601,5 +601,18 @@
   "dashboard.member_confirm_revoke": "Confirmer la révocation",
   "dashboard.external_access_title": "Accès extérieurs",
   "dashboard.external_access_hint": "Gestion des accès temporaires des membres externes",
-  "dashboard.account_type": "Type"
+  "dashboard.account_type": "Type",
+  "verify.attribution": "Auteur et organisation liés à chaque événement",
+  "verify.attribution_legacy": "événement(s) antérieur(s) à 2026.12.002 sans auteur dans le hash",
+  "verify.tsa_note": "Cette page vérifie la cohérence interne du dossier. Les jetons d'horodatage RFC 3161 se vérifient indépendamment avec openssl ts -verify (signature de l'autorité d'horodatage).",
+  "register.tsa_label": "Horodatage externe",
+  "register.tsa_help": "Vérification indépendante du jeton RFC 3161 : signature de l'autorité d'horodatage et empreinte du manifeste scellé. Distincte de la cohérence interne du registre.",
+  "register.tsa_verified": "vérifié (signature et empreinte)",
+  "register.tsa_imprint_ok": "empreinte conforme, signature non validée sur ce serveur",
+  "register.tsa_mismatch": "NE CORRESPOND PAS au sceau",
+  "register.tsa_invalid": "jeton illisible",
+  "register.tsa_none": "aucun jeton",
+  "register.tsa_unavailable": "non vérifiable (openssl absent)",
+  "dashboard.widget_credit_delegation": "crédit délégation",
+  "dashboard.widget_credit_freed": "délégués libérés (pas de crédit)"
 }

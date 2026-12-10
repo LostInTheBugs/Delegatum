@@ -280,7 +280,9 @@ export default function Dashboard() {
                   {timeSummary.total_hours}<span style={{ fontSize: '.85rem', fontWeight: 400, color: 'var(--gray-600)' }}> h</span>
                 </p>
                 <p style={{ margin: 0, fontSize: '.8rem', color: 'var(--gray-600)' }}>
-                  {t('dashboard.widget_credit')} : {timeSummary.credit_hours} h
+                  {timeSummary.credit_hours != null
+                    ? `${t('dashboard.widget_credit_delegation')} : ${timeSummary.delegation_hours ?? 0} / ${timeSummary.credit_hours} h`
+                    : t('dashboard.widget_credit_freed')}
                 </p>
               </>
             ) : <p style={{ color: 'var(--gray-600)', fontSize: '.85rem' }}>—</p>}

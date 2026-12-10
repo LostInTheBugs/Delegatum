@@ -23,9 +23,18 @@ Limites honnêtes : la chaîne protège à partir de son activation ; contre un
 administrateur qui réécrirait TOUTE la base, ce sont les sceaux externes
 (email + jeton RFC 3161) qui constituent la preuve opposable.
 
-Note concurrence : uvicorn tourne en un seul worker, SQLite sérialise les
-écritures — l'ajout d'un événement suit immédiatement la lecture du dernier
-hash dans la même transaction (commit par l'appelant).
+Attribution (v2026.12.002) : l'identité de l'auteur (actor_id, actor_name)
+et l'organisation (org_id) sont incluses DANS le payload haché, et la
+vérification contrôle que les colonnes de l'événement correspondent au
+payload. Modifier l'auteur d'un événement casse donc la vérification. Les
+événements antérieurs (sans ces clés) restent valides mais sont comptés
+comme « attribution non liée » dans le rapport.
+
+Concurrence (v2026.12.002) : deux écritures simultanées ne peuvent plus
+créer de branche. Un index unique (organization_id, prev_hash) fait échouer
+le second maillon concurrent (IntegrityError → l'appelant réessaie), et sur
+PostgreSQL la ligne de l'organisation est verrouillée (SELECT … FOR UPDATE)
+avant la lecture du dernier hash.
 """
 from __future__ import annotations
 
@@ -84,6 +93,13 @@ def last_event(db: Session, org_id: int) -> Optional[SafetyRegisterEvent]:
     )
 
 
+def _lock_org(db: Session, org_id: int) -> None:
+    """Verrou transactionnel par organisation (PostgreSQL). SQLite sérialise déjà les écritures."""
+    bind = db.get_bind()
+    if bind is not None and bind.dialect.name == "postgresql":
+        db.query(Organization.id).filter(Organization.id == org_id).with_for_update().first()
+
+
 def append_event(
     db: Session,
     *,
@@ -96,16 +112,24 @@ def append_event(
 ) -> SafetyRegisterEvent:
     """Ajoute un maillon à la chaîne. Ne commite PAS (transaction de l'appelant)."""
     at = at or now_utc()
-    payload = {"action": action, "entry_id": entry_id, "at": at.isoformat(), **data}
+    actor_id = getattr(actor, "id", None)
+    actor_name = (getattr(actor, "full_name", None) or getattr(actor, "email", None)) if actor else None
+    # Les clés d'identité sont écrites APRÈS `data` : un appelant ne peut pas
+    # les écraser.
+    payload = {
+        "action": action, "entry_id": entry_id, "at": at.isoformat(), **data,
+        "org_id": org_id, "actor_id": actor_id, "actor_name": actor_name,
+    }
     payload_json = canonical_json(payload)
+    _lock_org(db, org_id)
     prev = last_event(db, org_id)
     prev_hash = prev.event_hash if prev else GENESIS
     ev = SafetyRegisterEvent(
         organization_id=org_id,
         entry_id=entry_id,
         action=action,
-        actor_id=getattr(actor, "id", None),
-        actor_name=(getattr(actor, "full_name", None) or getattr(actor, "email", None)) if actor else None,
+        actor_id=actor_id,
+        actor_name=actor_name,
         at=at,
         payload_json=payload_json,
         prev_hash=prev_hash,
@@ -119,14 +143,52 @@ def append_event(
 # ─────────────────────────────────────────────── vérification
 
 
+_BOUND_KEYS = ("org_id", "actor_id", "actor_name")
+
+
+def check_attribution(ev: SafetyRegisterEvent) -> Optional[bool]:
+    """Compare les colonnes d'identité de l'événement au payload haché.
+
+    True : auteur et organisation liés au hash et cohérents.
+    False : le payload lie une identité qui ne correspond pas aux colonnes
+            (attribution modifiée après coup).
+    None : événement antérieur à v2026.12.002, identité non incluse dans le hash.
+    """
+    try:
+        p = json.loads(ev.payload_json)
+    except (ValueError, TypeError):
+        return False
+    if not isinstance(p, dict) or not all(k in p for k in _BOUND_KEYS):
+        return None
+    return (
+        p["org_id"] == ev.organization_id
+        and p["actor_id"] == ev.actor_id
+        and (p["actor_name"] or None) == (ev.actor_name or None)
+    )
+
+
 def check_chain(events: list[SafetyRegisterEvent]) -> dict:
-    """Recalcule la chaîne. Retourne {ok, checked, first_broken_index, first_broken_event_id}."""
+    """Recalcule la chaîne et contrôle l'attribution de chaque maillon.
+
+    Retourne {ok, checked, first_broken_index, first_broken_event_id,
+    attribution_mismatches, legacy_unbound}.
+    """
     prev = GENESIS
+    attribution_mismatches: list[int] = []
+    legacy_unbound = 0
     for idx, ev in enumerate(events):
         if ev.prev_hash != prev or ev.event_hash != compute_event_hash(ev.prev_hash, ev.payload_json):
-            return {"ok": False, "checked": idx, "first_broken_index": idx, "first_broken_event_id": ev.id}
+            return {"ok": False, "checked": idx, "first_broken_index": idx, "first_broken_event_id": ev.id,
+                    "attribution_mismatches": attribution_mismatches, "legacy_unbound": legacy_unbound}
+        bound = check_attribution(ev)
+        if bound is None:
+            legacy_unbound += 1
+        elif bound is False:
+            attribution_mismatches.append(ev.id)
         prev = ev.event_hash
-    return {"ok": True, "checked": len(events), "first_broken_index": None, "first_broken_event_id": None}
+    return {"ok": True, "checked": len(events), "first_broken_index": None,
+            "first_broken_event_id": None, "attribution_mismatches": attribution_mismatches,
+            "legacy_unbound": legacy_unbound}
 
 
 def replay_entries(events: list[SafetyRegisterEvent]) -> dict[int, dict]:
@@ -181,8 +243,15 @@ _VERIFIED_FIELDS = (
 )
 
 
-def verify_org(db: Session, org_id: int) -> dict:
-    """Vérifie chaîne + projection + sceaux pour une organisation."""
+def verify_org(db: Session, org_id: int, check_tsa: bool = True) -> dict:
+    """Vérifie chaîne + attribution + projection + sceaux + horodatages pour une organisation.
+
+    Deux niveaux distincts dans le résultat :
+    - cohérence interne (chain_ok, attribution_ok, projection_ok, seals_ok) :
+      la base est cohérente avec elle-même et avec les sceaux enregistrés ;
+    - horodatage externe (tsa_*) : les jetons RFC 3161 sont vérifiés
+      cryptographiquement (signature du TSA + empreinte du manifeste).
+    """
     events = (
         db.query(SafetyRegisterEvent)
         .filter(SafetyRegisterEvent.organization_id == org_id)
@@ -219,6 +288,7 @@ def verify_org(db: Session, org_id: int) -> dict:
         .all()
     )
     broken_seals: list[int] = []
+    tsa_checks: list[dict] = []
     for s in seals:
         if s.event_count == 0:
             expected_head = GENESIS
@@ -229,9 +299,21 @@ def verify_org(db: Session, org_id: int) -> dict:
         ok = expected_head == s.head_hash and f"head_hash: {s.head_hash}" in (s.manifest or "")
         if not ok:
             broken_seals.append(s.id)
+        if check_tsa:
+            tsa = verify_tsa_token(s.manifest or "", s.tsa_token_b64)
+            tsa_checks.append({"seal_id": s.id, **tsa})
+
+    # Horodatage externe : distinct de la cohérence interne. Un jeton qui ne
+    # correspond pas à son manifeste est une altération ; un jeton absent ou
+    # non validable ici n'en est pas une (horodatage indisponible, TSA hors
+    # magasin de certificats).
+    tsa_mismatch = [c["seal_id"] for c in tsa_checks if c["status"] in ("mismatch", "invalid")]
+    tsa_verified = sum(1 for c in tsa_checks if c["status"] == "verified")
+    tsa_imprint_only = sum(1 for c in tsa_checks if c["status"] == "imprint_ok")
 
     head = events[-1].event_hash if events else None
-    ok = chain["ok"] and not mismatches and not broken_seals
+    attribution_ok = not chain["attribution_mismatches"]
+    ok = chain["ok"] and attribution_ok and not mismatches and not broken_seals and not tsa_mismatch
     return {
         "ok": ok,
         "event_count": len(events),
@@ -240,11 +322,19 @@ def verify_org(db: Session, org_id: int) -> dict:
         "chain_ok": chain["ok"],
         "first_broken_index": chain["first_broken_index"],
         "first_broken_event_id": chain["first_broken_event_id"],
+        "attribution_ok": attribution_ok,
+        "attribution_mismatches": chain["attribution_mismatches"],
+        "attribution_legacy_unbound": chain["legacy_unbound"],
         "projection_ok": not mismatches,
         "projection_mismatches": mismatches,
         "seals_ok": not broken_seals,
         "seals_checked": len(seals),
         "broken_seals": broken_seals,
+        "tsa_checked": len(tsa_checks) if check_tsa else None,
+        "tsa_verified": tsa_verified,
+        "tsa_imprint_only": tsa_imprint_only,
+        "tsa_mismatch": tsa_mismatch,
+        "tsa_checks": tsa_checks,
     }
 
 
@@ -321,7 +411,9 @@ def integrity_report(db: Session, org: Organization) -> dict:
                 "id": ev.id,
                 "entry_id": ev.entry_id,
                 "action": ev.action,
+                "actor_id": ev.actor_id,
                 "actor_name": ev.actor_name or "",
+                "organization_id": ev.organization_id,
                 "at": ev.at.isoformat() if ev.at else None,
                 "payload_json": ev.payload_json,
                 "prev_hash": ev.prev_hash,
@@ -410,6 +502,95 @@ def tsa_stamp(manifest: str) -> tuple[str, Optional[str], Optional[str]]:
         except Exception:  # noqa: BLE001
             continue
     return ("failed", _tsa_urls()[-1], None)
+
+
+def _tsa_cafile() -> Optional[str]:
+    """Magasin de certificats pour valider la chaîne du TSA (SD_TSA_CAFILE, sinon certifi)."""
+    override = os.environ.get("SD_TSA_CAFILE")
+    if override:
+        return override
+    try:
+        import certifi  # dépendance transitive de httpx
+
+        return certifi.where()
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _parse_message_imprint(text: str) -> Optional[str]:
+    """Extrait l'empreinte (hex) du bloc « Message data: » de `openssl ts -reply -text`."""
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        if line.strip().startswith("Message data:"):
+            hexbytes: list[str] = []
+            for nxt in lines[i + 1:]:
+                if " - " not in nxt:
+                    break
+                part = nxt.split(" - ", 1)[1]
+                # « 0000 - 3a 7b ...-de ad   texte ascii » : les 16 octets
+                # occupent les 49 premiers caractères.
+                hexpart = part[:49].replace("-", " ")
+                hexbytes.extend(b for b in hexpart.split() if len(b) == 2)
+            return "".join(hexbytes).lower() or None
+    return None
+
+
+def verify_tsa_token(manifest: str, token_b64: Optional[str]) -> dict:
+    """Vérifie indépendamment le jeton RFC 3161 d'un sceau.
+
+    Retourne {"status": ..., "gen_time": ...} avec status ∈ :
+    - "verified"   : signature du TSA valide, chaîne de certificats reconnue,
+                     empreinte = SHA-256 du manifeste (openssl ts -verify) ;
+    - "imprint_ok" : l'empreinte du jeton correspond au manifeste, mais la
+                     signature/chaîne du TSA n'a pas pu être validée ici
+                     (magasin de certificats absent ou TSA non reconnu) ;
+    - "mismatch"   : le jeton ne correspond PAS au manifeste (altération) ;
+    - "invalid"    : jeton illisible ;
+    - "none"       : pas de jeton (horodatage indisponible à la création) ;
+    - "unavailable": openssl absent, vérification impossible.
+    """
+    if not token_b64:
+        return {"status": "none", "gen_time": None}
+    if shutil.which("openssl") is None:
+        return {"status": "unavailable", "gen_time": None}
+    try:
+        token = base64.b64decode(token_b64, validate=True)
+    except Exception:  # noqa: BLE001
+        return {"status": "invalid", "gen_time": None}
+    expected = hashlib.sha256(manifest.encode("utf-8")).hexdigest()
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            tpath = Path(td) / "reply.tsr"
+            tpath.write_bytes(token)
+            mpath = Path(td) / "manifest.txt"
+            mpath.write_bytes(manifest.encode("utf-8"))
+            txt = subprocess.run(
+                ["openssl", "ts", "-reply", "-in", str(tpath), "-text"],
+                capture_output=True, timeout=20, text=True,
+            )
+            if txt.returncode != 0:
+                return {"status": "invalid", "gen_time": None}
+            gen_time = None
+            for line in txt.stdout.splitlines():
+                if line.strip().startswith("Time stamp:"):
+                    gen_time = line.split(":", 1)[1].strip()
+                    break
+            imprint = _parse_message_imprint(txt.stdout)
+            if imprint is None:
+                return {"status": "invalid", "gen_time": gen_time}
+            if imprint != expected:
+                return {"status": "mismatch", "gen_time": gen_time}
+            cafile = _tsa_cafile()
+            if cafile:
+                ver = subprocess.run(
+                    ["openssl", "ts", "-verify", "-data", str(mpath), "-in", str(tpath), "-CAfile", cafile],
+                    capture_output=True, timeout=20, text=True,
+                )
+                if ver.returncode == 0 and "Verification: OK" in (ver.stdout + ver.stderr):
+                    return {"status": "verified", "gen_time": gen_time}
+            return {"status": "imprint_ok", "gen_time": gen_time}
+    except Exception:  # noqa: BLE001
+        return {"status": "invalid", "gen_time": None}
 
 
 _TSA_NOTES = {
