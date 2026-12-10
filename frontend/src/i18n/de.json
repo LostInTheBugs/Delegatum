@@ -601,5 +601,19 @@
   "dashboard.member_confirm_revoke": "Widerruf bestätigen",
   "dashboard.external_access_title": "Externer Zugang",
   "dashboard.external_access_hint": "Verwaltung temporärer Zugänge externer Mitglieder",
-  "dashboard.account_type": "Typ"
+  "dashboard.account_type": "Typ",
+  "verify.attribution": "Autor und Organisation an jedes Ereignis gebunden",
+  "verify.attribution_legacy": "Ereignis(se) vor 2026.12.002 ohne Autor im Hash",
+  "verify.tsa_note": "Diese Seite prüft die interne Konsistenz des Dossiers. RFC-3161-Zeitstempel lassen sich unabhängig mit openssl ts -verify prüfen (Signatur der Zeitstempelstelle).",
+  "register.tsa_label": "Externer Zeitstempel",
+  "register.tsa_help": "Unabhängige Prüfung des RFC-3161-Tokens: Signatur der Zeitstempelstelle und Fingerabdruck des versiegelten Manifests. Getrennt von der internen Konsistenz des Registers.",
+  "register.tsa_verified": "geprüft (Signatur und Fingerabdruck)",
+  "register.tsa_imprint_ok": "Fingerabdruck stimmt, Signatur auf diesem Server nicht validiert",
+  "register.tsa_mismatch": "STIMMT NICHT mit dem Siegel überein",
+  "register.tsa_invalid": "Token unlesbar",
+  "register.tsa_none": "kein Token",
+  "register.tsa_unavailable": "nicht prüfbar (openssl fehlt)",
+  "dashboard.widget_credit_delegation": "Guthaben der Delegation",
+  "dashboard.widget_credit_freed": "freigestellte Delegierte (kein Guthaben)",
+  "settings.mfa_required": "Die Zwei-Faktor-Authentifizierung ist für Administratoren und den Vorstand verpflichtend. Aktivieren Sie sie unten, um auf die übrige Anwendung zuzugreifen."
 }

@@ -8,6 +8,7 @@ from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.core.security import verify_password, create_access_token, hash_password, decode_access_token, normalize_email
 from app.core.captcha import validate_captcha
+from app.core.mfa_policy import _exempt_org, is_privileged, mfa_setup_required, privileged_mfa_required
 from app.core.mfa import generate_totp_secret, generate_totp_uri, generate_qr_code_b64, verify_totp
 from app.core.ratelimit import check_rate_limit, client_ip
 from app.core.permissions import is_access_expired
@@ -61,7 +62,7 @@ def login(body: LoginRequest, request: Request, db: Session = Depends(get_db)):
         return TokenResponse(access_token="", mfa_required=True, mfa_token=mfa_token)
 
     token = create_access_token(data={"sub": str(user.id), "org_id": user.organization_id, "typ": "access", "ver": user.token_version or 0})
-    return TokenResponse(access_token=token, mfa_required=False)
+    return TokenResponse(access_token=token, mfa_required=False, mfa_setup_required=mfa_setup_required(user))
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
@@ -195,6 +196,8 @@ def mfa_disable(
 ):
     if not current_user.totp_enabled:
         raise HTTPException(status_code=400, detail="MFA n'est pas activé")
+    if privileged_mfa_required() and is_privileged(current_user) and not _exempt_org(current_user):
+        raise HTTPException(status_code=403, detail="Le MFA est obligatoire pour les administrateurs et le bureau")
 
     if not verify_password(body.password, current_user.password_hash):
         raise HTTPException(status_code=401, detail="Mot de passe incorrect")
@@ -209,7 +212,9 @@ def mfa_disable(
 
 @router.get("/me", response_model=UserResponse)
 def me(user: User = Depends(get_current_user)):
-    return UserResponse.model_validate(user)
+    resp = UserResponse.model_validate(user)
+    resp.mfa_setup_required = mfa_setup_required(user)
+    return resp
 
 
 # ── PASSWORD CHANGE ────────────────────────────────────────────────

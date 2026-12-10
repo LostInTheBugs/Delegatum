@@ -135,6 +135,8 @@ class TokenResponse(BaseModel):
     token_type: str = "bearer"
     mfa_required: bool = False
     mfa_token: str | None = None
+    # Compte privilégié sans MFA : doit l'activer avant d'utiliser l'application
+    mfa_setup_required: bool = False
 
 
 class UserResponse(BaseModel):
@@ -151,6 +153,7 @@ class UserResponse(BaseModel):
     account_type: str = "delegation"
     access_expires_at: datetime | None = None
     totp_enabled: bool = False
+    mfa_setup_required: bool = False
     is_delegue_securite_sante: bool = False
     is_delegue_egalite: bool = False
 

@@ -601,5 +601,19 @@
   "dashboard.member_confirm_revoke": "Confirmar revogação",
   "dashboard.external_access_title": "Acesso externo",
   "dashboard.external_access_hint": "Gerir acesso temporário de membros externos",
-  "dashboard.account_type": "Tipo"
+  "dashboard.account_type": "Tipo",
+  "verify.attribution": "Autor e organização ligados a cada evento",
+  "verify.attribution_legacy": "evento(s) anterior(es) a 2026.12.002 sem autor no hash",
+  "verify.tsa_note": "Esta página verifica a coerência interna do dossier. Os tokens de carimbo temporal RFC 3161 verificam-se de forma independente com openssl ts -verify (assinatura da autoridade).",
+  "register.tsa_label": "Carimbo temporal externo",
+  "register.tsa_help": "Verificação independente do token RFC 3161: assinatura da autoridade e impressão digital do manifesto selado. Distinta da coerência interna do registo.",
+  "register.tsa_verified": "verificado (assinatura e impressão digital)",
+  "register.tsa_imprint_ok": "impressão digital conforme, assinatura não validada neste servidor",
+  "register.tsa_mismatch": "NÃO CORRESPONDE ao selo",
+  "register.tsa_invalid": "token ilegível",
+  "register.tsa_none": "sem token",
+  "register.tsa_unavailable": "não verificável (openssl ausente)",
+  "dashboard.widget_credit_delegation": "crédito da delegação",
+  "dashboard.widget_credit_freed": "delegados a tempo inteiro (sem crédito)",
+  "settings.mfa_required": "A autenticação de dois fatores é obrigatória para administradores e para a mesa. Ative-a abaixo para aceder ao resto da aplicação."
 }

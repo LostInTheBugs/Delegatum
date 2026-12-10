@@ -169,4 +169,38 @@ describe('verifyDossier', () => {
     expect(r.ok).toBe(true)
     expect(r.eventCount).toBe(0)
   })
+
+  it('signale les événements anciens sans auteur dans le hash, sans échec', async () => {
+    const r = await verifyDossier(buildDossier())
+    expect(r.attributionOk).toBe(true)
+    expect(r.legacyUnbound).toBe(2)
+  })
+
+  it('détecte un auteur modifié hors du hash (v2026.12.002)', async () => {
+    const payload = JSON.stringify({
+      action: 'create', at: '2026-12-10T08:00:00', entry_id: 1, entry_date: '2026-12-10',
+      description: 'X', location: '', org_id: 1, actor_id: 2, actor_name: 'Marc Weber',
+    })
+    const h = eventHash(GENESIS, payload)
+    const ev = { id: 1, entry_id: 1, action: 'create', actor_id: 2, actor_name: 'Marc Weber', organization_id: 1,
+      at: '2026-12-10T08:00:00', payload_json: payload, prev_hash: GENESIS, event_hash: h }
+    const base: Dossier = {
+      format: 'delegatum-safety-register-integrity',
+      chain: { genesis: GENESIS, head_hash: h },
+      entries: [{ id: 1, entry_date: '2026-12-10', location: '', description: 'X', status: 'pending',
+        chef_service_name: '', countersigned_at: null, voided_at: null, void_reason: '' }],
+      events: [ev], seals: [],
+    }
+    const ok = await verifyDossier(base)
+    expect(ok.ok).toBe(true)
+    expect(ok.attributionOk).toBe(true)
+    expect(ok.legacyUnbound).toBe(0)
+
+    const tampered = { ...base, events: [{ ...ev, actor_name: 'Sophie Muller', actor_id: 3 }] }
+    const r = await verifyDossier(tampered)
+    expect(r.chainOk).toBe(true)
+    expect(r.attributionOk).toBe(false)
+    expect(r.attributionMismatches).toEqual([1])
+    expect(r.ok).toBe(false)
+  })
 })

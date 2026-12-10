@@ -601,5 +601,19 @@
   "dashboard.member_confirm_revoke": "Confirm revocation",
   "dashboard.external_access_title": "External access",
   "dashboard.external_access_hint": "Manage temporary access for external members",
-  "dashboard.account_type": "Type"
+  "dashboard.account_type": "Type",
+  "verify.attribution": "Author and organisation bound to each event",
+  "verify.attribution_legacy": "event(s) older than 2026.12.002 without author in the hash",
+  "verify.tsa_note": "This page checks the dossier's internal consistency. RFC 3161 timestamp tokens can be verified independently with openssl ts -verify (timestamping authority signature).",
+  "register.tsa_label": "External timestamp",
+  "register.tsa_help": "Independent check of the RFC 3161 token: timestamping authority signature and fingerprint of the sealed manifest. Separate from the register's internal consistency.",
+  "register.tsa_verified": "verified (signature and fingerprint)",
+  "register.tsa_imprint_ok": "fingerprint matches, signature not validated on this server",
+  "register.tsa_mismatch": "DOES NOT MATCH the seal",
+  "register.tsa_invalid": "unreadable token",
+  "register.tsa_none": "no token",
+  "register.tsa_unavailable": "cannot be checked (openssl missing)",
+  "dashboard.widget_credit_delegation": "delegation credit",
+  "dashboard.widget_credit_freed": "full-time delegates (no credit)",
+  "settings.mfa_required": "Two-factor authentication is mandatory for administrators and the board. Enable it below to access the rest of the application."
 }

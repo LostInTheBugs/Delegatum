@@ -13,6 +13,8 @@ interface UserResponse {
   role: string
   account_type: string
   totp_enabled: boolean
+  /** Compte privilégié (admin, bureau) qui doit activer le MFA (2026.12.002). */
+  mfa_setup_required?: boolean
   is_delegue_securite_sante: boolean
   is_delegue_egalite: boolean
 }
@@ -64,6 +66,7 @@ interface TokenResponse {
   token_type: string
   mfa_required?: boolean
   mfa_token?: string | null
+  mfa_setup_required?: boolean
 }
 
 async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
@@ -277,6 +280,9 @@ export interface RegisterSealInfo {
   event_count: number
   head_signature: string
   tsa_status: string
+  /** Vérification indépendante du jeton RFC 3161 (v2026.12.002). */
+  tsa_check?: 'verified' | 'imprint_ok' | 'mismatch' | 'invalid' | 'none' | 'unavailable' | null
+  tsa_gen_time?: string | null
   auto: boolean
 }
 
@@ -286,11 +292,18 @@ export interface RegisterIntegrity {
   head_hash: string | null
   last_event_at: string | null
   chain_ok: boolean
+  attribution_ok: boolean
+  attribution_mismatches: number[]
+  attribution_legacy_unbound: number
   projection_ok: boolean
   projection_mismatches: { entry_id: number; field: string; expected: string; actual: string }[]
   seals_ok: boolean
   seals_checked: number
   broken_seals: number[]
+  tsa_checked: number | null
+  tsa_verified: number
+  tsa_imprint_only: number
+  tsa_mismatch: number[]
   seals: RegisterSealInfo[]
 }
 

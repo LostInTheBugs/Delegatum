@@ -180,12 +180,15 @@ def register_integrity(current_user: User = Depends(get_current_user), db: Sessi
     seals = db.query(SafetyRegisterSeal).filter(
         SafetyRegisterSeal.organization_id == org.id
     ).order_by(SafetyRegisterSeal.id.desc()).all()
+    tsa_by_seal = {c["seal_id"]: c for c in report.get("tsa_checks", [])}
     report["seals"] = [{
         "id": s.id,
         "sealed_at": s.sealed_at.isoformat() if s.sealed_at else None,
         "event_count": s.event_count,
         "head_signature": s.head_hash[:16],
         "tsa_status": s.tsa_status,
+        "tsa_check": tsa_by_seal.get(s.id, {}).get("status"),
+        "tsa_gen_time": tsa_by_seal.get(s.id, {}).get("gen_time"),
         "auto": bool(s.auto),
     } for s in seals]
     return report

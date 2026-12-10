@@ -7,6 +7,7 @@ interface User {
   avatar_url: string | null
   delegue_status: string; delegue_role: string; role: string
   totp_enabled: boolean
+  mfa_setup_required?: boolean
   is_delegue_securite_sante: boolean; is_delegue_egalite: boolean
   account_type: string
 }

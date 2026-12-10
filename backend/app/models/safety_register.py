@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Text, Date, DateTime, Boolean, ForeignKey
+from sqlalchemy import Column, Integer, String, Text, Date, DateTime, Boolean, ForeignKey, Index
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 
@@ -52,6 +52,11 @@ class SafetyRegisterEvent(Base):
     """
 
     __tablename__ = "safety_register_events"
+    # Un seul successeur par maillon : deux écritures concurrentes ne peuvent
+    # pas créer de branche dans la chaîne (la seconde échoue).
+    __table_args__ = (
+        Index("uq_safety_register_events_org_prev", "organization_id", "prev_hash", unique=True),
+    )
 
     id = Column(Integer, primary_key=True)
     organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)

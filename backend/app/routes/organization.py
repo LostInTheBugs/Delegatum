@@ -691,8 +691,12 @@ def update_organization(
 
 @router.get("/dashboard", response_model=DashboardResponse)
 def get_dashboard(current_user: User = Depends(get_current_user)):
+    from app.core.mfa_policy import mfa_setup_required
+
+    user = UserResponse.model_validate(current_user)
+    user.mfa_setup_required = mfa_setup_required(current_user)
     return DashboardResponse(
-        user=UserResponse.model_validate(current_user),
+        user=user,
         organization=OrganizationResponse.model_validate(current_user.organization),
     )
 
