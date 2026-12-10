@@ -97,6 +97,9 @@ export default function AccountSettings() {
 
         <div className="card mb-24">
           <h2>🔐 MFA</h2>
+          {user.mfa_setup_required && (
+            <div className="error-msg" style={{ marginBottom: 12 }}>{t('settings.mfa_required')}</div>
+          )}
           <p style={{ color: 'var(--gray-600)', marginBottom: 12 }}>
             Statut : <strong style={{ color: user.totp_enabled ? '#276749' : 'var(--red)' }}>
               {user.totp_enabled ? '✅ Activé' : '❌ Désactivé'}

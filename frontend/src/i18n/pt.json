@@ -614,5 +614,6 @@
   "register.tsa_none": "sem token",
   "register.tsa_unavailable": "não verificável (openssl ausente)",
   "dashboard.widget_credit_delegation": "crédito da delegação",
-  "dashboard.widget_credit_freed": "delegados a tempo inteiro (sem crédito)"
+  "dashboard.widget_credit_freed": "delegados a tempo inteiro (sem crédito)",
+  "settings.mfa_required": "A autenticação de dois fatores é obrigatória para administradores e para a mesa. Ative-a abaixo para aceder ao resto da aplicação."
 }

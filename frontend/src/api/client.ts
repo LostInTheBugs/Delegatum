@@ -13,6 +13,8 @@ interface UserResponse {
   role: string
   account_type: string
   totp_enabled: boolean
+  /** Compte privilégié (admin, bureau) qui doit activer le MFA (2026.12.002). */
+  mfa_setup_required?: boolean
   is_delegue_securite_sante: boolean
   is_delegue_egalite: boolean
 }
@@ -64,6 +66,7 @@ interface TokenResponse {
   token_type: string
   mfa_required?: boolean
   mfa_token?: string | null
+  mfa_setup_required?: boolean
 }
 
 async function request<T>(url: string, options: RequestInit = {}): Promise<T> {

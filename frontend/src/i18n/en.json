@@ -614,5 +614,6 @@
   "register.tsa_none": "no token",
   "register.tsa_unavailable": "cannot be checked (openssl missing)",
   "dashboard.widget_credit_delegation": "delegation credit",
-  "dashboard.widget_credit_freed": "full-time delegates (no credit)"
+  "dashboard.widget_credit_freed": "full-time delegates (no credit)",
+  "settings.mfa_required": "Two-factor authentication is mandatory for administrators and the board. Enable it below to access the rest of the application."
 }

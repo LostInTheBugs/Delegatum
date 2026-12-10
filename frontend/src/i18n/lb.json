@@ -614,5 +614,6 @@
   "register.tsa_none": "keen Token",
   "register.tsa_unavailable": "net kontrolléierbar (openssl feelt)",
   "dashboard.widget_credit_delegation": "Kredit vun der Delegatioun",
-  "dashboard.widget_credit_freed": "fräigestallten Delegéierter (kee Kredit)"
+  "dashboard.widget_credit_freed": "fräigestallten Delegéierter (kee Kredit)",
+  "settings.mfa_required": "Déi zwee-Faktor-Authentifikatioun ass fir d'Administrateuren an de Bureau obligatoresch. Aktivéiert se hei ënnendrënner, fir op de Rescht vun der Applikatioun zouzegräifen."
 }

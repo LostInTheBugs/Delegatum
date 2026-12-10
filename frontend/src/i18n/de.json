@@ -614,5 +614,6 @@
   "register.tsa_none": "kein Token",
   "register.tsa_unavailable": "nicht prüfbar (openssl fehlt)",
   "dashboard.widget_credit_delegation": "Guthaben der Delegation",
-  "dashboard.widget_credit_freed": "freigestellte Delegierte (kein Guthaben)"
+  "dashboard.widget_credit_freed": "freigestellte Delegierte (kein Guthaben)",
+  "settings.mfa_required": "Die Zwei-Faktor-Authentifizierung ist für Administratoren und den Vorstand verpflichtend. Aktivieren Sie sie unten, um auf die übrige Anwendung zuzugreifen."
 }

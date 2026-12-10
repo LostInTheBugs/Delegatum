@@ -614,5 +614,6 @@
   "register.tsa_none": "aucun jeton",
   "register.tsa_unavailable": "non vérifiable (openssl absent)",
   "dashboard.widget_credit_delegation": "crédit délégation",
-  "dashboard.widget_credit_freed": "délégués libérés (pas de crédit)"
+  "dashboard.widget_credit_freed": "délégués libérés (pas de crédit)",
+  "settings.mfa_required": "La double authentification est obligatoire pour les administrateurs et le bureau. Activez-la ci-dessous pour accéder au reste de l'application."
 }

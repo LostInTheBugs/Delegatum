@@ -35,7 +35,7 @@ Both shapes store the same kinds of data:
 
 ## 3. Adversaries
 
-1. **External attacker on a public deployment** — credential stuffing, token theft, exploit attempts. Mitigations: HTTPS only, math CAPTCHA on auth endpoints, TOTP MFA (optional per account), bcrypt (cost 12) with an explicit 72-byte cap, JWT `jti` revocation (logout / member removal / admin revoke), rate limiting at the app layer + Traefik/Cloudflare layer.
+1. **External attacker on a public deployment** — credential stuffing, token theft, exploit attempts. Mitigations: HTTPS only, math CAPTCHA on auth endpoints, TOTP MFA (mandatory for administrators and the board since 2026.12.002, optional for other accounts), bcrypt (cost 12) with an explicit 72-byte cap, JWT `jti` revocation (logout / member removal / admin revoke), rate limiting at the app layer + Traefik/Cloudflare layer.
 2. **Hosting administrator / employer** (the sharpest adversary in this context — the employer frequently hosts the delegation's tool). Capabilities and limits:
    - *Can* read everything stored, including the safety register contents and metadata (who countersigned what, when people logged in).
    - *Can* recompute the SHA-256 chain after altering register rows → **but the previously emailed/timestamped seals expose the falsification window** (any seal older than the alteration will not match the recomputed chain).
@@ -63,6 +63,7 @@ The register's integrity story is **two-layered**, and the layers have different
 
 - **No qualified electronic signature (eIDAS) yet.** RFC 3161 proves *existence at a point in time*, not authorship. Author binding comes from accounts + journal events; a future version may add signing support.
 - **Safety register: identity and concurrency** (since 2026.12.002). The author (`actor_id`, `actor_name`) and the organisation are part of each event's hashed payload, and verification checks them against the event's columns, so re-attributing an event is detected. Events written before 2026.12.002 do not carry this binding; the integrity report counts them separately. A unique index on `(organization_id, prev_hash)` makes a forked chain impossible (a concurrent second append fails), and on PostgreSQL the organisation row is locked (`SELECT … FOR UPDATE`) before the last hash is read.
+- **Cross-organisation isolation is tested route by route** (since 2026.12.002): `backend/tests/test_org_isolation_all_routes.py` calls every API route that takes an id with another organisation's ids, and every list route, and fails on any 2xx or leaked data. A new route with a path parameter fails the test until it is covered.
 - **Seal timestamps are verified, not just stored** (since 2026.12.002). The integrity check runs `openssl ts` on each seal's RFC 3161 token: it checks that the token's imprint is the SHA-256 of the sealed manifest and, when the TSA chains to a trusted CA (`SD_TSA_CAFILE`, default certifi), the TSA signature. The UI shows this "external timestamp" status separately from the register's internal consistency. An RFC 3161 timestamp proves the register existed in that state at that time; it is **not** an electronic signature by the head of department.
 - **Rate limiting is per-process, in-memory** (`backend/app/core/ratelimit.py`): counters reset on restart and are not shared across workers. Current default deployment runs **one** uvicorn worker; if you scale workers, front it with a shared store (e.g., Redis) or rely on the Traefik/Cloudflare limits. Treat the app-level limiter as defense-in-depth, not the primary control.
 - **The safety register is not encrypted** (by design — the ITM must be able to consult it, and it is the delegation's own record). Confidentiality relies on deployment security (access control, HTTPS, disk).
@@ -78,7 +79,7 @@ The register's integrity story is **two-layered**, and the layers have different
 - [ ] Seals: automatic daily + manual at key moments; **emailed copies archived outside the server**.
 - [ ] Vault & recovery key: strong vault password; recovery key stored offline (paper/safe); never emailed.
 - [ ] Updates: follow releases; apply security fixes; check `SECURITY.md` for supported versions.
-- [ ] Review login/MFA configuration for admin accounts; MFA enabled where possible.
+- [ ] Keep `SD_REQUIRE_PRIVILEGED_MFA=1` (default): administrators and the board cannot use the app until TOTP is enabled. Use `SD_MFA_EXEMPT_ORGS` only for a public demo organisation.
 - [ ] If the app is embedded or extended with external services, extend the **Content-Security-Policy** in `frontend/nginx.conf` accordingly (`default-src 'self'` + the minimal allowlist shipped; re-test the PDF export, the share flow and the logo upload after any change).
 
 ## 7. Reporting

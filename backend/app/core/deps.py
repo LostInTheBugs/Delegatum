@@ -79,6 +79,7 @@ def require_access(module: str, level: Optional[str] = None):
 
 
 def get_current_user(
+    request: Request,
     credentials: HTTPAuthorizationCredentials = Depends(security),
     db: Session = Depends(get_db),
 ) -> User:
@@ -124,6 +125,16 @@ def get_current_user(
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token révoqué")
     if payload.get("ver", 0) != (user.token_version or 0):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token révoqué")
+
+    # MFA obligatoire pour les comptes privilégiés (SEC-03)
+    from app.core.mfa_policy import MFA_SETUP_DETAIL, mfa_setup_required, path_allowed_without_mfa
+
+    if mfa_setup_required(user) and not path_allowed_without_mfa(request.url.path):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=MFA_SETUP_DETAIL,
+            headers={"X-MFA-Setup-Required": "1"},
+        )
     return user
 
 
