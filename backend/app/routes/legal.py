@@ -25,7 +25,6 @@ from app.models import (
     SafetyRegisterSeal,
     User,
 )
-from app.models.election import Election, ElectionStatus
 from app.models.time_entry import TimeEntry
 from app.services import register_chain
 
@@ -407,30 +406,4 @@ def protection_overview(current_user: User = Depends(get_current_user), db: Sess
             "status": status,
         })
 
-    # Candidats aux élections : protection 3 mois après le scrutin (L.415-10)
-    elections = db.query(Election).filter(
-        Election.organization_id == org.id,
-        Election.status == ElectionStatus.closed.value,
-        Election.election_date.isnot(None),
-    ).all()
-    seen = set()
-    for el in elections:
-        ed = el.election_date
-        ed = ed.date() if isinstance(ed, datetime) else ed
-        protected_until = ed + timedelta(days=92)  # +3 mois
-        days_left = (protected_until - today).days
-        for c in el.candidates:
-            key = c.full_name.lower()
-            if key in seen:
-                continue
-            seen.add(key)
-            people.append({
-                "kind": "candidate",
-                "name": c.full_name,
-                "role": "candidat",
-                "election": el.title,
-                "protected_until": protected_until.isoformat(),
-                "days_left": days_left,
-                "status": "protected" if days_left >= 0 else "expired",
-            })
     return {"today": today.isoformat(), "people": sorted(people, key=lambda p: (p["name"].lower()))}

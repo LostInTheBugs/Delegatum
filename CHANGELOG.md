@@ -2,6 +2,18 @@
 
 All notable changes to this project are documented in this file.
 
+## [2026.12.001] — 2026-12-09
+
+### 🗑️ Retrait
+- **Module « Élections » supprimé** — l'audit externe de décembre 2026 (constat SEC-04 et verdict juridique « NO GO ») rappelle que les instructions de l'ITM imposent un scrutin secret à l'urne pour les élections sociales (L.413-1 à L.413-6), et que le secret du vote électronique n'a pas été validé par un audit indépendant. Le module est retiré entièrement : routes `/api/elections`, modèles, schémas, page frontend, affiche PDF, navigation, module activable, droits RBAC et traductions (FR, EN, DE, PT, LB).
+- **Migration `20261209_0024_drop_elections`** — supprime les tables `elections`, `election_candidates`, `election_ballots`, `election_vote_tallies` (et `election_votes` si elle subsiste), le type ENUM PostgreSQL `electionstatus`, les lignes `elections` de `role_permissions` et l'entrée `elections` des modules activés. ⚠️ Les données d'élection sont définitivement supprimées (sauvegarde `.db.pre-<version>` automatique avant mise à jour).
+- **Protection L.415-10** — la page ne liste plus que les membres de la délégation (les candidats étaient issus du module élections).
+- **Données de démo** — plus d'élection d'exemple.
+
+### 🔧 Modifié
+- **Cockpit de conformité** — l'obligation « Renouvellement de la délégation » (L.413-2) est conservée comme rappel calendaire (clé `renewal`, auparavant `elections`) et précise que le scrutin se fait à l'urne selon les instructions de l'ITM. Le rappel email ne dépend plus d'une élection enregistrée : il est envoyé pendant la fenêtre légale de l'année de fin de mandat, et cesse dès que la date de fin de mandat est mise à jour.
+- **Documentation** — README (EN/FR/DE/LB), THREAT-MODEL, SECURITY, registre RGPD (EN/FR/DE/LB) et notices desktop mis à jour.
+
 ## [2026.11.016] — 2026-11-28
 
 ### 🚀 Performance

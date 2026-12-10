@@ -21,7 +21,6 @@ Eine Personaldelegation verarbeitet Beschäftigtendaten ohne Rechtsabteilung —
 | Sitzungen und Protokolle | Mitglieder; Geschäftsleitung (geteilte Abschnitte) | Anwesenheit, Tagesordnung, Protokolle | Rechtliche Aufgabe (L.415-6 ff.) | Mandat + 5 Jahre |
 | Sicherheits-/Gesundheitsregister | S&G-Delegierter, Servicechefs (Gegenzeichnung) | Feststellungen, Orte, Daten, Folgemaßnahmen (kann Gesundheits-/Vorfallsdaten enthalten) | Rechtliche Aufgabe (L.414-14); ITM-Einsicht | Mandat + 5 Jahre (zu prüfen) |
 | Konsultationen des Arbeitgebers | Mitglieder | Stellungnahmen, Austausch, Fristen | Rechtliche Aufgabe (L.414-3) | 5 Jahre |
-| Wahlen | Beschäftigte | Kandidaturen; aggregierte Ergebnisse (strukturell anonyme Stimmabgabe — keine Wähler-/Stimmenzuordnung) | Rechtliche Aufgabe (L.413-1 ff.) | Bis Ablauf der Anfechtungen + 5 Jahre |
 | Virtuelles Anschlagbrett | Alle Beschäftigten | Mitteilungen der Delegation (nur Lesen für Beschäftigte) | Berechtigtes Interesse (Information der Beschäftigten) | Mandat |
 | E-Mail-Benachrichtigungen | Mitglieder, Eingeladene | Adressen, Inhalte (.eml/SMTP) | Rechtliche Aufgabe / berechtigtes Interesse | 12 Monate |
 | Sicherheitsprotokoll und Sicherungen | Nutzer | Technische Protokolle, verschlüsselte Sicherungen | Berechtigtes Interesse (Sicherheit) | 30 Tage (Rotation) |

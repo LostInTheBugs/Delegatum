@@ -7,7 +7,8 @@ Verwaltungsinstrument fir **Personaldelegatiounen** zu Lëtzebuerg (Code du trav
 - 🔐 **Är Donnéeën bleiwen bei Iech**: selbst gehost (Docker) oder **Desktop-App** fir Windows/macOS — keng Cloud, keen Online-Kont, keng Telemetrie.
 - 🛡️ **Sécherheets-/Gesondheetsregëster** (Art. L.414-14): Feststellunge mat Géizeechnung vum Servicechef, **verkettegt Integritéitsjournal** (Annulatioun mat Grond amplaz Läschung), **ITM-Dossier** (druckbar PDF + Integritéits-JSON + CSV), **Sigelen mat Zäitstempel (RFC 3161)** an ëffentlech Prüfsäit — geduecht fir d'Aarbechtsinspektioun.
 - 🔏 **Sëtzungsprotokoller am Browser verschlësselt** (AES-256-GCM): de Server gesäit ni de Klartext; de Coffre ass duerch Passwuert a Rettungsschlëssel geschützt.
-- 👥 Sëtzungen a Protokoller, Delegatiounsstonnen (L.415-5), Konsultatiounen (L.414-3), Statistiken, Wahlen (strukturell anonym Ofstëmmung), Ukënnegungstafel, Joresrapport als PDF.
+- 👥 Sëtzungen a Protokoller, Delegatiounsstonnen (L.415-5), Konsultatiounen (L.414-3), Statistiken, Ukënnegungstafel, Joresrapport als PDF.
+- 🗳️ **Keng Sozialwalen** (Modul an 2026.12.001 ewechgeholl): D'Instruktioune vun der ITM verlaangen eng geheim Wal un der Urne (L.413-1 bis L.413-6). De Compliance-Cockpit erënnert ëmmer nach un d'Erneierungsfenster (L.413-2).
 - 🌍 Interface a 5 Sproochen: **FR / EN / DE / PT / LB**.
 
 ## Ausprobéieren, installéieren
@@ -44,7 +45,7 @@ De Port kann iwwer d'Ëmgebungsvariabel `SD_PORT` an alle Kontexter (Docker, lok
 | `egalite` | Dashboard, Domän-Aktivitéiten (nëmmen Gläichstellung), Stonnen, Formatioun/Schutz |
 | `sst,egalite` | Dashboard, Domän-Aktivitéiten (bäid), Stonnen, Formatioun/Schutz, Sécherheetsregister (wann `sst`) |
 
-Am Nëmme-Delegéierte-Profil (`sst`, `egalite` oder `sst,egalite`) si folgend Module verstoppt: Sëtzungen/Protokoller/Coffre/Archiv, Wahlen, Konsultatiounen, Statistiken, Ukënnegungstafel, Compliance, Kontakt. Déi bleiwen Funktiounen si: Dashboard, Aktivitéite vun der/en Profil-domän(en), Stonnen, Formatioun/Schutz, an Sécherheetsregister (nëmmen wann `sst`).
+Am Nëmme-Delegéierte-Profil (`sst`, `egalite` oder `sst,egalite`) si folgend Module verstoppt: Sëtzungen/Protokoller/Coffre/Archiv, Konsultatiounen, Statistiken, Ukënnegungstafel, Compliance, Kontakt. Déi bleiwen Funktiounen si: Dashboard, Aktivitéite vun der/en Profil-domän(en), Stonnen, Formatioun/Schutz, an Sécherheetsregister (nëmmen wann `sst`).
 
 ### Zougankskontroll (RBAC)
 

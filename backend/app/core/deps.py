@@ -19,7 +19,7 @@ _WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 def require_module(module: str):
     """FastAPI dependency factory : 403 si le module est désactivé pour l'org.
 
-    Usage : `router = APIRouter(..., dependencies=[Depends(require_module("elections"))])`
+    Usage : `router = APIRouter(..., dependencies=[Depends(require_module("notices"))])`
     ou `def route(user: User = Depends(require_module("time_tracking")))`.
     Le module désactivé rend TOUTES les routes du router inaccessibles (403).
     """

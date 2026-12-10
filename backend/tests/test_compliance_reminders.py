@@ -104,10 +104,10 @@ def test_scan_renewal_window(client, org_with_users):
     org = db.get(Organization, oid)
     org.mandate_end_date = datetime(2026, 3, 15)
     db.commit()
-    # 1er mars 2026 dans la fenêtre, pas d'élection clôturée → rappel (réunions non concernées, stats S2 2025 ? mars > 15 jan → oui)
+    # 1er mars 2026 dans la fenêtre de renouvellement → rappel (réunions non concernées, stats S2 2025 ? mars > 15 jan → oui)
     n = scan_compliance_reminders(db, today=date(2026, 3, 1))
     db.close()
-    assert n >= bureau  # au moins le rappel élections (et éventuellement stats)
+    assert n >= bureau  # au moins le rappel renouvellement (et éventuellement stats)
     assert _outbox_count(oid, "compliance_reminder") >= bureau
 
 

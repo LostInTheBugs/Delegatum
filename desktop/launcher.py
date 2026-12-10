@@ -119,7 +119,7 @@ class DesktopApi:
 
     Les téléchargements <a download> sont silencieusement bloqués dans la
     WebView Windows : les exports de l'application (PDF des PV, statistiques,
-    affiches d'élections, CSV des heures, ZIP des notifications, .eml) passent
+    CSV des heures, ZIP des notifications, .eml) passent
     donc par « Enregistrer sous » natif — voir frontend/src/lib/download.ts.
     """
 

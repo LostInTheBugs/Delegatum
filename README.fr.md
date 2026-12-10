@@ -7,7 +7,8 @@ Outil de gestion pour les **délégations du personnel** au Luxembourg (Code du 
 - 🔐 **Vos données restent chez vous** : auto-hébergé (Docker) ou **application de bureau** Windows/macOS — pas de cloud, pas de compte en ligne, pas de télémétrie.
 - 🛡️ **Registre sécurité/santé** (L.414-14) : constats contresignés par le chef de service, **journal d'intégrité chaîné** (annulation motivée, jamais de suppression), **dossier ITM** (PDF imprimable + dossier d'intégrité JSON + CSV), **sceaux horodatés (RFC 3161)** et page de vérification publique — pensé pour l'inspection du travail.
 - 🔏 **Procès-verbaux chiffrés dans votre navigateur** (AES-256-GCM) : le serveur ne voit jamais le clair ; coffre protégé par mot de passe et clé de récupération.
-- 👥 Réunions et PV, heures de délégation (L.415-5), consultations (L.414-3), statistiques, élections (vote structurellement anonyme), tableau d'affichage, rapport annuel PDF.
+- 👥 Réunions et PV, heures de délégation (L.415-5), consultations (L.414-3), statistiques, tableau d'affichage, rapport annuel PDF.
+- 🗳️ **Pas d'élections sociales** (module retiré en 2026.12.001) : les instructions de l'ITM imposent un scrutin secret à l'urne (L.413-1 à L.413-6). Le cockpit de conformité rappelle toujours la fenêtre de renouvellement (L.413-2).
 - 🌍 Interface en 5 langues : **FR / EN / DE / PT / LB**.
 
 ## Essayer, installer
@@ -40,7 +41,7 @@ Outil de gestion pour les **délégations du personnel** au Luxembourg (Code du 
 | `egalite` | Tableau de bord, activités du domaine (égalité uniquement), heures, formation/protection |
 | `sst,egalite` | Tableau de bord, activités des deux domaines, heures, formation/protection, registre S&S (si `sst`) |
 
-En profil délégué seul (`sst`, `egalite` ou `sst,egalite`), les modules suivants sont masqués : réunions/PV/coffre/archive, élections, consultations, statistiques, affichage, conformité, contact. Les fonctionnalités restantes sont : tableau de bord, activités du ou des domaines du profil, heures, formation/protection, et registre S&S (uniquement si `sst`).
+En profil délégué seul (`sst`, `egalite` ou `sst,egalite`), les modules suivants sont masqués : réunions/PV/coffre/archive, consultations, statistiques, affichage, conformité, contact. Les fonctionnalités restantes sont : tableau de bord, activités du ou des domaines du profil, heures, formation/protection, et registre S&S (uniquement si `sst`).
 
 ## Droits d'accès (RBAC)
 

@@ -124,7 +124,7 @@ def test_register_create_and_permissions(client, org_with_users):
     assert e["status"] == "voided" and e["void_reason"] == "Constatation erronée"
 
 
-def test_protection_members_and_candidates(client, org_with_users):
+def test_protection_members(client, org_with_users):
     db = SessionLocal()
     org = db.get(Organization, org_with_users["org_id"])
     org.mandate_end_date = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(days=60)
@@ -139,5 +139,5 @@ def test_protection_members_and_candidates(client, org_with_users):
     for m in members:
         assert m["status"] == "protected"
         assert m["protected_until"] is not None
-    # pas de candidats (aucune élection clôturée) → seuls les membres
-    assert not any(p["kind"] == "candidate" for p in data["people"])
+    # module élections retiré → seuls les membres sont listés
+    assert all(p["kind"] == "member" for p in data["people"])

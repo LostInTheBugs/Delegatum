@@ -8,7 +8,7 @@ Management tool for **staff delegations** in Luxembourg, inspired by the Labour 
 
 🌍 Français : [README.fr.md](README.fr.md) · Deutsch : [README.de.md](README.de.md) · Lëtzebuergesch : [README.lb.md](README.lb.md)
 
-Current version: **2026.11.014** — [See GitHub releases](https://github.com/LostInTheBugs/Delegatum/releases)
+Current version: **2026.12.001** — [See GitHub releases](https://github.com/LostInTheBugs/Delegatum/releases)
 
 ## Features
 
@@ -36,8 +36,8 @@ Current version: **2026.11.014** — [See GitHub releases](https://github.com/Lo
 - 🗑️ **Member lifecycle**: remove former members in one click (Mon organisation) — account deactivated, login blocked, history preserved; guards prevent removing yourself or the last administrator
 - 📌 **Virtual notice board (Art. L.414-16)**: the delegation and the designated safety/health & equality delegates post communications visible to **all staff including plain employees** (read-only for them) — electronic display is explicitly legal
 - ⚖️ **Compliance cockpit**: live status of 10 legal obligations (meetings L.415-6, plenary L.415-7, workforce stats L.414-3, consultations, validated PVs L.416-5, designations L.414-14/15, bureau names L.416-1, renewal window L.413-2, eco-financial reports L.414-5, notice board) with event logging and history
-- 🗳️ **Elections (L.413-1 to L.413-6)**: full cycle — announcement poster PDF, candidacies with automatic eligibility check (L.413-4), **structurally anonymous ballot** (identity is stored in `election_ballots` with no choice; choices exist only as **aggregated per-candidate tallies** — no per-voter row exists, so nothing can be correlated, even with full database read access), d'Hondt proportional tally (≥100 employees) or relative majority, titulaires + suppléants, constitutive meeting reminder
-- 🧩 **Optional feature modules**: the administrator enables/disables whole modules (elections, my hours, notice board, compliance cockpit, consultations, workforce stats, delegate activities, legal pages, contact page) in My organisation — disabled modules disappear from navigation, direct URLs redirect, and the backend refuses every route (403)
+- 🗳️ **Social elections are not handled** (removed in 2026.12.001): the ITM instructions require a secret ballot at the polling station (L.413-1 to L.413-6), so Delegatum does not offer electronic voting. The compliance cockpit still reminds the delegation of the renewal window (L.413-2).
+- 🧩 **Optional feature modules**: the administrator enables/disables whole modules (my hours, notice board, compliance cockpit, consultations, workforce stats, delegate activities, legal pages, contact page) in My organisation — disabled modules disappear from navigation, direct URLs redirect, and the backend refuses every route (403)
 - 🏷️ **Company logo**: upload your organisation's logo (PNG/JPG/SVG, ≤ 512 KB) — displayed in the header of every page and on the login screen (type the organisation identifier shown in My organisation)
 - 📇 **Contact page**: the delegation's contact details (email, phone, office hours — editable by the administrator) plus the bureau, visible to all staff
 - 👤 **My profile**: photo, language, password change, MFA
@@ -66,7 +66,7 @@ All passwords: `demo123456`
 
 **Vault recovery key (démo)**: `0511-3A9D-243E-5749` — unlocks the vault and allows setting a new password if the vault password is forgotten (see "Mot de passe oublié ? → Utiliser ma clé de récupération" on the unlock screen).
 
-**🔄 Demo auto-reset**: the demo resets itself every morning (cron, 06:30 UTC) — all account passwords return to `demo123456`, TOTP is disabled, and the vault password returns to `test123456` (encrypted minutes are preserved). Sample data (meetings, consultations, delegate activities, statistics, notices, election) is seeded via `backend/scripts/seed_demo_data.py`.
+**🔄 Demo auto-reset**: the demo resets itself every morning (cron, 06:30 UTC) — all account passwords return to `demo123456`, TOTP is disabled, and the vault password returns to `test123456` (encrypted minutes are preserved). Sample data (meetings, consultations, delegate activities, statistics, notices) is seeded via `backend/scripts/seed_demo_data.py`.
 
 - 🎮 **Demo**: https://delegatum.cloudfr.net
 
@@ -130,7 +130,7 @@ The port can be overridden via the `SD_PORT` environment variable in all context
 | `egalite` | Dashboard, domain activities (égalité only), hours, training/protection |
 | `sst,egalite` | Dashboard, domain activities (both), hours, training/protection, safety & health register (if `sst`) |
 
-In a delegate-only profile (`sst`, `egalite`, or `sst,egalite`), the following modules are hidden: meetings, minutes (PV), vault, archive, elections, consultations, statistics, display, compliance, contact. The remaining features are: dashboard, activities of the profile domain(s), hours, training/protection, and safety & health register (only when `sst`).
+In a delegate-only profile (`sst`, `egalite`, or `sst,egalite`), the following modules are hidden: meetings, minutes (PV), vault, archive, consultations, statistics, display, compliance, contact. The remaining features are: dashboard, activities of the profile domain(s), hours, training/protection, and safety & health register (only when `sst`).
 
 ## Security
 

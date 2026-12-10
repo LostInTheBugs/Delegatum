@@ -341,7 +341,7 @@ class TestEffectiveLevel:
     def test_unknown_module(self, db_session):
         """Un module hors instance → none."""
         u = _make_user(db_session, role=UserRole.member, delegue_role="membre")
-        assert effective_level(u, "elections", db_session) == "write"  # dp profile
+        assert effective_level(u, "elections", db_session) == "none"  # module retiré
 
 
 # ── init_default_permissions ───────────────────────────────────────

@@ -51,7 +51,7 @@ verifizéieren » (ënnen op all Säit) nokuckt ginn.
 --------
 Alles läit am Dossier « data » niewent Delegatum.app:
    - delegatum.db   : d'Datebank (Memberen, Versammlungen, Protokoller,
-                      Wahlen, Stonnen …);
+                      Stonnen …);
    - .secret_key    : lokalen Ënnerschrëftsschlëssel — net deelen;
    - emails/        : virbereet Benoriichtegungen (.eml-Dateien).
 

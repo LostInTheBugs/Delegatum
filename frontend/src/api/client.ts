@@ -230,90 +230,6 @@ export function deleteComplianceEvent(id: number): Promise<void> {
   return request(`/compliance/events/${id}`, { method: 'DELETE' })
 }
 
-export interface ElectionCandidate {
-  id: number
-  user_id: number | null
-  full_name: string
-  list_label: string
-  eligible: boolean
-  eligibility_reason: string | null
-}
-
-export interface Election {
-  id: number
-  title: string
-  election_date: string | null
-  candidate_deadline: string | null
-  status: 'announced' | 'voting' | 'closed'
-  notes: string | null
-  derogation_motivated: boolean
-  derogation_reason: string | null
-  candidates: ElectionCandidate[]
-  votes_count: number
-  has_voted: boolean
-  can_manage: boolean
-  created_by_name: string | null
-  ineligible_count: number
-}
-
-export interface ElectionResultList {
-  list_label: string
-  votes: number
-  seats_titulaires: number
-  seats_suppleants: number
-  elected: string[]
-  suppleants: string[]
-}
-
-export interface ElectionResults {
-  election_id: number
-  status: string
-  total_votes: number
-  voters_count: number
-  seats: number
-  proportional: boolean
-  lists: ElectionResultList[]
-}
-
-export function listElections(): Promise<Election[]> {
-  return request('/elections')
-}
-
-export function createElection(data: { title: string; election_date: string; candidate_deadline?: string; notes?: string; derogation_motivated?: boolean; derogation_reason?: string }): Promise<Election> {
-  return request('/elections', { method: 'POST', body: JSON.stringify(data) })
-}
-
-export function updateElection(electionId: number, data: { derogation_motivated?: boolean; derogation_reason?: string; notes?: string }): Promise<Election> {
-  return request(`/elections/${electionId}`, { method: 'PATCH', body: JSON.stringify(data) })
-}
-
-export function addCandidate(electionId: number, data: {
-  user_id?: number | null; full_name: string; list_label: string;
-  birth_date?: string; hire_date?: string; declared_not_excluded?: boolean;
-}): Promise<ElectionCandidate> {
-  return request(`/elections/${electionId}/candidates`, { method: 'POST', body: JSON.stringify(data) })
-}
-
-export function removeCandidate(electionId: number, candidateId: number): Promise<void> {
-  return request(`/elections/${electionId}/candidates/${candidateId}`, { method: 'DELETE' })
-}
-
-export function openElection(electionId: number): Promise<Election> {
-  return request(`/elections/${electionId}/open`, { method: 'POST' })
-}
-
-export function castVote(electionId: number, candidateId: number): Promise<{ ok: boolean }> {
-  return request(`/elections/${electionId}/vote`, { method: 'POST', body: JSON.stringify({ candidate_id: candidateId }) })
-}
-
-export function closeElection(electionId: number): Promise<ElectionResults> {
-  return request(`/elections/${electionId}/close`, { method: 'POST' })
-}
-
-export function getElectionResults(electionId: number): Promise<ElectionResults> {
-  return request(`/elections/${electionId}/results`)
-}
-
 export interface FormationMember {
   user_id: number
   full_name: string
@@ -413,10 +329,9 @@ export function sealSafetyRegister(): Promise<RegisterSealResult> {
 }
 
 export interface ProtectionPerson {
-  kind: 'member' | 'candidate'
+  kind: 'member'
   name: string
   role: string
-  election?: string
   protected_until: string | null
   days_left: number | null
   status: 'protected' | 'expired' | 'unknown'
@@ -462,7 +377,6 @@ export function getPublicOrg(slug: string): Promise<{ name: string; company_name
 
 export const ALL_MODULES = [
   'meetings',
-  'elections',
   'time_tracking',
   'notices',
   'compliance',

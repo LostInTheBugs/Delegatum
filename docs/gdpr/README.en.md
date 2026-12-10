@@ -21,7 +21,6 @@ A staff delegation processes employee data without a legal department — yet th
 | Meetings and minutes | Members; management (shared sections) | Attendance, agenda, minutes | Legal mission (L.415-6 ff.) | Mandate + 5 years |
 | Safety & health register | Safety delegate, department heads (countersignature) | Findings, places, dates, follow-ups (may contain health/incident data) | Legal mission (L.414-14); ITM consultation | Mandate + 5 years (validate) |
 | Employer consultations | Members | Opinions, exchanges, deadlines | Legal mission (L.414-3) | 5 years |
-| Elections | Employees | Candidacies; aggregated results (structurally anonymous vote — no voter/choice link exists) | Legal mission (L.413-1 ff.) | Until challenges expire + 5 years |
 | Virtual notice board | All staff | Delegation communications (read-only for staff) | Legitimate interest (staff information) | Mandate |
 | Email notifications | Members, invitees | Addresses, contents (.eml/SMTP) | Legal mission / legitimate interest | 12 months |
 | Security log and backups | Users | Technical logs, encrypted backups | Legitimate interest (security) | 30 days (rotation) |

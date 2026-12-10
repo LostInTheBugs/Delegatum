@@ -18,7 +18,6 @@ Profil d'instance (SD_INSTANCE_PROFILE) :
 # Modules optionnels (tout le reste du cœur — réunions, PV/coffre, membres,
 # invitations, dashboard — reste toujours actif).
 ALL_MODULES: list[str] = [
-    "elections",          # Élections L.413
     "time_tracking",      # Mes heures
     "notices",            # Tableau d'affichage L.414-16
     "compliance",         # Cockpit conformité

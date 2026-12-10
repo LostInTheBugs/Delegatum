@@ -166,22 +166,24 @@ def compliance_overview(
         item("names", "Bureau communiqué au chef d'entreprise", "L.416-1", "due",
              "À faire sous 3 jours après la réunion constituante")
 
-    # 8. Renouvellement des élections (L.413-2, fenêtre 1er fév – 31 mars)
+    # 8. Renouvellement de la délégation (L.413-2, fenêtre 1er fév – 31 mars).
+    # Rappel calendaire uniquement : le scrutin lui-même se déroule à l'urne
+    # selon les instructions de l'ITM — Delegatum ne gère pas les élections.
     if org.mandate_end_date:
         me = org.mandate_end_date
         win_start = datetime(me.year, 2, 1)
         win_end = datetime(me.year, 3, 31, 23, 59, 59)
         if win_start <= now <= win_end:
-            item("elections", "Renouvellement de la délégation", "L.413-2", "due",
-                 "Fenêtre légale OUVERTE (1er février – 31 mars) — élections à organiser")
+            item("renewal", "Renouvellement de la délégation", "L.413-2", "due",
+                 "Fenêtre légale OUVERTE (1er février – 31 mars) — élections sociales à organiser (scrutin à l'urne, ITM)")
         elif now < win_start:
-            item("elections", "Renouvellement de la délégation", "L.413-2", "info",
+            item("renewal", "Renouvellement de la délégation", "L.413-2", "info",
                  f"Fenêtre légale : {win_start.strftime('%d/%m/%Y')} – {win_end.strftime('%d/%m/%Y')}")
         else:
-            item("elections", "Renouvellement de la délégation", "L.413-2", "due",
+            item("renewal", "Renouvellement de la délégation", "L.413-2", "due",
                  f"Fenêtre légale dépassée ({win_start.strftime('%d/%m/%Y')} – {win_end.strftime('%d/%m/%Y')})")
     else:
-        item("elections", "Renouvellement de la délégation", "L.413-2", "info",
+        item("renewal", "Renouvellement de la délégation", "L.413-2", "info",
              "Date de fin de mandat non renseignée (Mon organisation)")
 
     # 9. Rapport écrit éco-financier (L.414-5, ≥150 salariés)

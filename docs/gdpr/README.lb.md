@@ -21,7 +21,6 @@ Eng Personaldelegatioun veraarbecht Beschäftegtendonneeëen ouni Juristescher O
 | Sëtzungen a Protokoller | Memberen; Direktioun (gedeeelt Sektiounen) | Presenz, Tagesuerdnung, Protokoller | Juristesch Missioun (L.415-6 ff.) | Mandat + 5 Joer |
 | Sécherheets-/Gesondheetsregëster | S&G-Delegéierten, Servicechefen (Géigezeechnung) | Feststellunge, Plazen, Daten, Suiten (kann Gesondheets-/Incidentdonnéeën enthalen) | Juristesch Missioun (L.414-14); ITM-Konsultatioun | Mandat + 5 Joer (ze verifizéieren) |
 | Konsultatiounen vum Patron | Memberen | Avisen, Austausch, Delaien | Juristesch Missioun (L.414-3) | 5 Joer |
-| Wahlen | Beschäftegt | Kandidaturen; aggregéiert Resultater (strukturell anonym Ofstëmmung — keng Zuordnung Wieler/Stëmm) | Juristesch Missioun (L.413-1 ff.) | Bis Enn vun de Kontestatiounen + 5 Joer |
 | Virtuell Ukënnegungstafel | All Personal | Kommunikatioun vun der Delegatioun (nëmmen liesen) | Berechtegt Intressi (Informatioun vum Personal) | Mandat |
 | E-Mail-Notifikatiounen | Memberen, Invitéen | Adressen, Inhalten (.eml/SMTP) | Juristesch Missioun / berechtegt Intressi | 12 Méint |
 | Sécherheetsjournal a Sauvegardë | Benotzer | Technesch Journalen, verschlësselt Sauvegardë | Berechtegt Intressi (Sécherheet) | 30 Deeg (Rotatioun) |
