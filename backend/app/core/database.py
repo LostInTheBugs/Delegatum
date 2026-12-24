@@ -1,4 +1,6 @@
-from sqlalchemy import create_engine
+from pathlib import Path
+
+from sqlalchemy import create_engine, inspect
 from sqlalchemy.orm import sessionmaker, DeclarativeBase
 
 from app.core.config import get_settings
@@ -31,6 +33,22 @@ def get_db():
         db.close()
 
 
+def _stamp_head() -> None:
+    """Marque une base neuve comme étant à jour pour Alembic.
+
+    create_all vient de créer le schéma complet : sans cette marque, la
+    première mise à jour rejouerait les migrations depuis le début et
+    échouerait sur « table organizations already exists »."""
+    scripts = Path(__file__).resolve().parents[2] / "alembic"
+    if not (scripts / "versions").is_dir():
+        return  # application de bureau : pas de migrations embarquées
+    from alembic.runtime.migration import MigrationContext
+    from alembic.script import ScriptDirectory
+
+    with engine.begin() as conn:
+        MigrationContext.configure(conn).stamp(ScriptDirectory(str(scripts)), "head")
+
+
 def init_db():
     from app.models.user import User  # noqa
     from app.models.organization import Organization  # noqa
@@ -40,4 +58,7 @@ def init_db():
     from app.models.minute import Minute, MinuteSection  # noqa
     from app.models.vault_key import VaultKey  # noqa
     from app.models.update_config import UpdateConfig  # noqa
+    fresh = not inspect(engine).get_table_names()
     Base.metadata.create_all(bind=engine)
+    if fresh:
+        _stamp_head()

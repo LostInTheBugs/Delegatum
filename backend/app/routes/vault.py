@@ -1,20 +1,29 @@
 import base64
 import json
+from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.permissions import vault_eligible
+from app.core.ratelimit import check_rate_limit, client_ip
+from app.core.security import normalize_email, verify_invitation_code
 from app.core.deps import get_current_user, require_access
-from app.models import User, Organization, Invitation
+from app.models import User, UserRole, Organization, Invitation
 from app.models.vault_key import VaultKey
 from app.schemas.vault import (
-    CreateVaultRequest, ReplaceKeyRequest,
-    VaultKeyResponse, VaultStatusResponse, RecoveryKeyRequest,
+    CreateVaultRequest, JoinVaultEnvelopeRequest, ReplaceKeyRequest,
+    VaultKeyResponse, OwnVaultKeyResponse, VaultStatusResponse, RecoveryKeyRequest,
 )
 
 router = APIRouter(tags=["vault"],
                    dependencies=[Depends(require_access("meetings"))])
+
+# Routes appelées avant la création du compte : le code d'invitation tient lieu
+# d'authentification. Elles ne peuvent pas dépendre de require_access.
+public_router = APIRouter(tags=["vault"])
 
 BUREAU_ROLES = {"president", "vice_president", "secretaire"}
 
@@ -27,6 +36,14 @@ def _vault_key_to_response(vk: VaultKey) -> VaultKeyResponse:
         kdf_params=vk.kdf_params,
         dek_version=vk.dek_version,
         recovery_enabled=vk.recovery_wrapped_dek is not None,
+    )
+
+
+def _own_key(user: User, db: Session) -> VaultKey | None:
+    return (
+        db.query(VaultKey)
+        .filter(VaultKey.organization_id == user.organization_id, VaultKey.user_id == user.id)
+        .first()
     )
 
 
@@ -98,24 +115,26 @@ def create_vault(
 
 # ── GET /api/vault/key ─────────────────────────────────────────────
 
-@router.get("/api/vault/key", response_model=VaultKeyResponse)
+@router.get("/api/vault/key", response_model=OwnVaultKeyResponse)
 def get_own_key(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Return the current user's key envelope. 404 if they don't have one."""
-    vk = (
-        db.query(VaultKey)
-        .filter(
-            VaultKey.organization_id == current_user.organization_id,
-            VaultKey.user_id == current_user.id,
-        )
-        .first()
-    )
+    """Return the current user's key envelope. 404 if they don't have one.
+
+    Includes the recovery envelope: the browser needs it to unlock the vault
+    with the recovery key when the password is lost."""
+    vk = _own_key(current_user, db)
     if not vk:
         raise HTTPException(status_code=404, detail="Aucune enveloppe de clé trouvée pour cet utilisateur")
 
-    return _vault_key_to_response(vk)
+    resp = OwnVaultKeyResponse(**_vault_key_to_response(vk).model_dump())
+    if vk.recovery_wrapped_dek is not None:
+        resp.recovery_wrapped_dek = base64.b64encode(vk.recovery_wrapped_dek).decode("ascii")
+        resp.recovery_nonce = base64.b64encode(vk.recovery_nonce).decode("ascii")
+        resp.recovery_kdf_salt = base64.b64encode(vk.recovery_kdf_salt).decode("ascii")
+        resp.recovery_kdf_params = vk.recovery_kdf_params
+    return resp
 
 
 # ── PUT /api/vault/key ─────────────────────────────────────────────
@@ -195,6 +214,9 @@ def attach_invitation_vault_envelope(
     if invitation.is_used:
         raise HTTPException(status_code=400, detail="Cette invitation a déjà été utilisée")
 
+    if not vault_eligible(invitation):
+        raise HTTPException(status_code=400, detail="Le coffre est réservé aux membres de la délégation")
+
     # Check vault is active
     org = db.query(Organization).filter(Organization.id == current_user.organization_id).first()
     if not org or not org.pv_vault_enabled:
@@ -272,55 +294,80 @@ def get_invitation_vault_envelope(
 
 # ── POST /api/join/vault-envelope ───────────────────────────────────
 
-@router.post("/api/join/vault-envelope", response_model=VaultKeyResponse)
+@public_router.post("/api/join/vault-envelope", response_model=VaultKeyResponse)
 def get_join_vault_envelope(
-    body: dict,  # {code, email} — no auth, the invitation code IS the auth
+    body: JoinVaultEnvelopeRequest,
+    request: Request,
     db: Session = Depends(get_db),
 ):
-    """Public endpoint: get the vault envelope for a pending invitation.
+    """Vault envelope of a pending invitation, for the invitee (no account yet).
 
-    The client sends the invitation code and email. The server verifies the
-    code matches a pending invitation for that email, and returns the vault
-    envelope (wrapped_dek, nonce, kdf_salt, kdf_params) so the client can
-    unwrap the DEK client-side and re-wrap under their password.
+    The browser unwraps the DEK with the invitation code, then re-wraps it
+    under the new password. 400: invalid, used or expired code. 404: valid
+    invitation without an envelope (no vault, or vault access not granted).
     """
-    code = body.get("code", "")
-    email = body.get("email", "")
+    check_rate_limit(f"join-envelope:{client_ip(request)}", 10, 900)
 
-    if not code or not email:
-        raise HTTPException(status_code=400, detail="code and email are required")
-
-    # Normalize and look up invitation
-    normalized_email = email.strip().lower()
     candidates = (
         db.query(Invitation)
         .filter(
-            Invitation.is_used == False,
-            Invitation.email == normalized_email,
+            Invitation.is_used == False,  # noqa: E712
+            Invitation.email == normalize_email(body.email),
+            or_(Invitation.expires_at.is_(None), Invitation.expires_at > datetime.now()),
         )
         .all()
     )
+    invitation = next((i for i in candidates if verify_invitation_code(body.code, i.code_hash)), None)
+    if invitation is None:
+        raise HTTPException(status_code=400, detail="Code d'invitation invalide, expiré ou déjà utilisé")
 
-    from app.core.security import verify_invitation_code
-    invitation = None
-    for inv in candidates:
-        if verify_invitation_code(code, inv.code_hash):
-            invitation = inv
-            break
-
-    if not invitation:
-        raise HTTPException(status_code=400, detail="Code d'invitation invalide ou déjà utilisé")
-
-    # Find vault envelope for this invitation
-    vk = (
-        db.query(VaultKey)
-        .filter(VaultKey.invitation_id == invitation.id)
-        .first()
-    )
-    if not vk:
+    vk = db.query(VaultKey).filter(VaultKey.invitation_id == invitation.id).first()
+    if not vk or not vault_eligible(invitation):
         raise HTTPException(status_code=404, detail="Aucune enveloppe de coffre pour cette invitation")
-
     return _vault_key_to_response(vk)
+
+
+# ── POST /api/vault/members/{user_id}/key ───────────────────────────
+
+@router.post("/api/vault/members/{user_id}/key", status_code=status.HTTP_201_CREATED)
+def grant_member_key(
+    user_id: int,
+    body: CreateVaultRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Give the vault to a member who joined without a key.
+
+    The caller (vault unlocked) wraps the DEK under a one-time code generated
+    in the browser and hands the code over directly. The member uses it as
+    their vault password. The server never sees the code.
+    """
+    if current_user.role != UserRole.admin and current_user.delegue_role.value not in BUREAU_ROLES:
+        raise HTTPException(status_code=403, detail="Réservé au bureau de la délégation")
+    if _own_key(current_user, db) is None:
+        raise HTTPException(status_code=403, detail="Vous n'avez pas de clé pour le coffre de cette organisation")
+    target = db.query(User).filter(
+        User.id == user_id, User.organization_id == current_user.organization_id,
+        User.is_active == True,  # noqa: E712
+    ).first()
+    if target is None:
+        raise HTTPException(status_code=404, detail="Membre introuvable")
+    if not vault_eligible(target):
+        raise HTTPException(status_code=400, detail="Le coffre est réservé aux membres de la délégation")
+    if _own_key(target, db) is not None:
+        raise HTTPException(status_code=409, detail="Ce membre a déjà accès au coffre")
+
+    db.add(VaultKey(
+        organization_id=current_user.organization_id,
+        user_id=target.id,
+        wrapped_dek=base64.b64decode(body.wrapped_dek),
+        nonce=base64.b64decode(body.nonce),
+        kdf_salt=base64.b64decode(body.kdf_salt),
+        kdf_params=body.kdf_params,
+        dek_version=_own_key(current_user, db).dek_version,
+    ))
+    db.commit()
+    return {"user_id": target.id, "granted": True}
 
 
 # ── GET /api/vault/status ──────────────────────────────────────────
@@ -362,8 +409,8 @@ def set_recovery_key(
     db: Session = Depends(get_db),
 ):
     """Store the recovery envelope (bureau only). The recovery key itself never
-    reaches the server — only the opaque envelope. Replacing the envelope
-    silently invalidates the previous recovery key."""
+    reaches the server — only the opaque envelope. Each bureau member has their
+    own; replacing the envelope invalidates that member's previous key."""
     if current_user.delegue_role.value not in BUREAU_ROLES:
         raise HTTPException(status_code=403, detail="Réservé au bureau de la délégation")
 
@@ -384,15 +431,10 @@ def set_recovery_key(
     except json.JSONDecodeError:
         raise HTTPException(status_code=400, detail="kdf_params: invalid JSON")
 
-    # Le coffre principal = première ligne de l'organisation (le créateur)
-    vk = (
-        db.query(VaultKey)
-        .filter(VaultKey.organization_id == current_user.organization_id)
-        .order_by(VaultKey.id.asc())
-        .first()
-    )
+    # Sur la clé de l'appelant : c'est lui qui s'en servira pour déverrouiller.
+    vk = _own_key(current_user, db)
     if not vk:
-        raise HTTPException(status_code=404, detail="Aucun coffre pour cette organisation")
+        raise HTTPException(status_code=404, detail="Vous n'avez pas de clé pour le coffre de cette organisation")
 
     vk.recovery_wrapped_dek = wrapped
     vk.recovery_nonce = nonce
@@ -411,18 +453,13 @@ def delete_recovery_key(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Revoke the recovery key (bureau only)."""
+    """Revoke the caller's own recovery key (bureau only)."""
     if current_user.delegue_role.value not in BUREAU_ROLES:
         raise HTTPException(status_code=403, detail="Réservé au bureau de la délégation")
 
-    vk = (
-        db.query(VaultKey)
-        .filter(VaultKey.organization_id == current_user.organization_id)
-        .order_by(VaultKey.id.asc())
-        .first()
-    )
+    vk = _own_key(current_user, db)
     if not vk:
-        raise HTTPException(status_code=404, detail="Aucun coffre pour cette organisation")
+        raise HTTPException(status_code=404, detail="Vous n'avez pas de clé pour le coffre de cette organisation")
 
     vk.recovery_wrapped_dek = None
     vk.recovery_nonce = None

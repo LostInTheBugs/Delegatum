@@ -26,7 +26,7 @@ export default function JoinOrganization() {
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault(); setError(null)
-    if (form.password.length < 6) { setError(t('join.error_password')); return }
+    if (form.password.length < 8) { setError(t('join.error_password')); return }
     if (!captchaAnswer) { setError(t('join.captcha')); return }
 
     setLoading(true)
@@ -57,9 +57,11 @@ export default function JoinOrganization() {
           kdf_salt: btoa(String.fromCharCode(...newEnvelope.kdfSalt)),
           kdf_params: JSON.stringify(newEnvelope.kdfParams),
         }
-      } catch (_) {
-        // No vault or envelope not found — proceed without vault_envelope
-        // (org may not have vault enabled, or invitation has no envelope)
+      } catch (err) {
+        // 404 : pas de coffre, ou invitation sans accès au coffre → on continue.
+        // Toute autre erreur doit s'afficher : sinon le compte serait créé sans
+        // la clé du coffre, et l'invitation consommée.
+        if (!(err instanceof api.ApiError && err.status === 404)) throw err
       }
 
       setVaultStep(null)

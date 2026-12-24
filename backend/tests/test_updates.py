@@ -803,3 +803,25 @@ def test_applier_running(monkeypatch, client, sophie_token, tmp_path):
     assert applier["running"] == "2026.11.001"
     assert applier["running_at"] == 1700000010.0
     assert applier["installed"] is True
+
+
+def test_auto_apply_does_not_loop_after_failure(client, org_with_users, monkeypatch):
+    """Une version dont l'application a échoué n'est pas redemandée toute seule."""
+    import json
+    import time
+
+    from app.services import updates
+
+    requests = []
+    monkeypatch.setattr(updates, "_upd_request_write", lambda version, by: requests.append(version))
+    updates._upd_set({"upd_latest": "2099.01.001", "upd_apply_auto": "1", "upd_checked": str(time.time())})
+    applier = updates._upd_data_dir() / "update-applier.json"
+    try:
+        applier.write_text(json.dumps({"failed": "2099.01.001"}))
+        updates._upd_tick()
+        assert requests == []
+        updates._upd_set({"upd_latest": "2099.01.002"})  # version suivante : on réessaie
+        updates._upd_tick()
+        assert requests == ["2099.01.002"]
+    finally:
+        applier.unlink(missing_ok=True)

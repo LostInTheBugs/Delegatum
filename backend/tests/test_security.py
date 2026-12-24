@@ -689,53 +689,24 @@ class TestMigrationEmailNormalization:
 # ═══════════════════════════════════════════════════════════════════
 
 class TestProxySecurity:
-    """Vérifie le comportement du middleware reject_direct_access.
+    """En production, le backend n'accepte que les requêtes passées par nginx."""
 
-    Architecture :
-        Client → Cloudflare (ajoute CF-Connecting-IP) → Traefik
-        → Nginx (copie CF-Connecting-IP dans X-Real-Client-IP)
-        → Backend (lit X-Real-Client-IP, refuse si absent).
+    def test_production_refuses_direct_access(self, client, monkeypatch):
+        monkeypatch.setenv("SD_PRODUCTION", "1")
+        r = client.get("/api/auth/me")
+        assert r.status_code == 403 and "nginx" in r.json()["detail"]
 
-    Contre-mesure spoofing :
-        Traefik strips CF-Connecting-IP (middleware sd-strip-cf dans
-        docker-compose.yml). Seul Cloudflare l'ajoute légitimement.
+    def test_production_accepts_requests_from_nginx(self, client, monkeypatch):
+        monkeypatch.setenv("SD_PRODUCTION", "1")
+        r = client.get("/api/instance", headers={"X-Real-Client-IP": "203.0.113.4"})
+        assert r.status_code == 200
 
-    NOTE : Ces tests s'exécutent avec SD_TEST_MODE=1 qui bypass le
-    middleware reject_direct_access (conftest.py + CI env var).
-    """
+    def test_production_health_check_is_exempt(self, client, monkeypatch):
+        monkeypatch.setenv("SD_PRODUCTION", "1")
+        assert client.get("/api/health").status_code == 200
 
-    def test_direct_access_no_header_returns_403(self):
-        """Accès sans X-Real-Client-IP doit être refusé (403).
-
-        En production : 403 (middleware reject_direct_access).
-        En test (SD_TEST_MODE=1) : 401 (non authentifié) — le middleware
-        est bypassé, mais l'endpoint retourne 401 sans token.
-        """
-        from fastapi.testclient import TestClient
-        from app.main import app
-        client = TestClient(app)
-        resp = client.get("/api/auth/me")
-        # En production : 403 (middleware reject_direct_access)
-        # En test (SD_TEST_MODE=1) : 401 (non authentifié)
-        assert resp.status_code in (403, 401), f"Expected 403/401, got {resp.status_code}"
-
-    def test_direct_access_with_xreal_header_accepted(self):
-        """Accès avec X-Real-Client-IP passe le middleware."""
-        from fastapi.testclient import TestClient
-        from app.main import app
-        client = TestClient(app)
-        resp = client.get("/api/auth/me", headers={"X-Real-Client-IP": "1.2.3.4"})
-        # En test, le middleware est bypassé (SD_TEST_MODE=1)
-        # Donc on ne doit PAS recevoir 403 du middleware.
-        # On peut recevoir 401 (non auth) ou 403 (autre raison, ex: org invalide)
-        # mais pas "Accès direct refusé".
-        assert resp.status_code != 403 or "Accès direct" not in resp.json().get("detail", ""), \
-            "Middleware reject_direct_access ne doit pas bloquer avec X-Real-Client-IP"
-
-    def test_health_endpoint_exempt_from_xreal_check(self):
-        """L'endpoint /api/health ne requiert pas X-Real-Client-IP."""
-        from fastapi.testclient import TestClient
-        from app.main import app
-        client = TestClient(app)
-        resp = client.get("/api/health")
-        assert resp.status_code == 200, f"Health exempté mais got {resp.status_code}"
+    def test_no_proxy_needed_outside_production(self, client, monkeypatch):
+        """Application de bureau et développement : ni nginx, ni SD_TEST_MODE."""
+        monkeypatch.delenv("SD_PRODUCTION", raising=False)
+        monkeypatch.delenv("SD_TEST_MODE", raising=False)
+        assert client.get("/api/instance").status_code == 200

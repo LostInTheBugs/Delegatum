@@ -80,3 +80,33 @@ def test_export_bad_month_422(client, org_with_users):
     h = {"Authorization": f"Bearer {t['sophie_token']}"}
     r = client.get("/api/time/export?month=2026-13", headers=h)
     assert r.status_code == 422
+
+
+def test_summary_uses_collective_legal_credit(client, org_with_users):
+    """Art. L.415-5 : le crédit est collectif (délégation), pas un forfait de 20 h par délégué.
+
+    TestPV : 120 salariés → 40 × 120 / 500 = 9,6 → 10 h/semaine.
+    Août (31 jours) → 10 × 31 / 7 = 44,29 → 44,5 h (arrondi à la demi-heure).
+    """
+    t = org_with_users
+    h_s = {"Authorization": f"Bearer {t['sophie_token']}"}
+    h_t = {"Authorization": f"Bearer {t['tom_token']}"}
+    h_o = {"Authorization": f"Bearer {t['other_token']}"}
+    client.post("/api/time", headers=h_s, json={"date": "2026-08-10", "hours": 3.5, "category": "reunion"})
+    client.post("/api/time", headers=h_t, json={"date": "2026-08-11", "hours": 2.0, "category": "autre"})
+    # Une autre organisation ne doit pas consommer le crédit de TestPV
+    client.post("/api/time", headers=h_o, json={"date": "2026-08-12", "hours": 7.0, "category": "autre"})
+
+    d = client.get("/api/time/summary?month=2026-08", headers=h_t).json()
+    assert d["weekly_credit_hours"] == 10
+    assert d["credit_hours"] == 44.5
+    assert d["total_hours"] == 2.0
+    assert d["delegation_hours"] == 5.5
+    assert d["remaining"] == 39.0
+
+
+def test_monthly_credit_from_weekly():
+    from app.routes.time_entry import monthly_credit_from_weekly
+    assert monthly_credit_from_weekly(None, 30) is None  # délégués libérés
+    assert monthly_credit_from_weekly(7, 28) == 28.0
+    assert monthly_credit_from_weekly(10, 30) == 43.0  # 42,86 → 43

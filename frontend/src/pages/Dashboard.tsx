@@ -136,7 +136,10 @@ export default function Dashboard() {
       setCodeCopied(false)
 
       // Step 2: If vault is active, attach the vault envelope using the code
-      if (status === 'unlocked') {
+      // (élus et délégués désignés seulement : le serveur refuse les autres)
+      const vaultEligible = inviteType === 'delegation' && (inviteForm.delegue_status !== 'employe'
+        || inviteForm.is_delegue_securite_sante || inviteForm.is_delegue_egalite)
+      if (status === 'unlocked' && vaultEligible) {
         const dek = getSessionDEK()
         if (dek) {
           const normalized = result.code // raw code from server, no dashes/spaces
@@ -280,7 +283,9 @@ export default function Dashboard() {
                   {timeSummary.total_hours}<span style={{ fontSize: '.85rem', fontWeight: 400, color: 'var(--gray-600)' }}> h</span>
                 </p>
                 <p style={{ margin: 0, fontSize: '.8rem', color: 'var(--gray-600)' }}>
-                  {t('dashboard.widget_credit')} : {timeSummary.credit_hours} h
+                  {timeSummary.credit_hours != null
+                    ? `${t('dashboard.widget_credit_delegation')} : ${timeSummary.delegation_hours ?? 0} / ${timeSummary.credit_hours} h`
+                    : t('dashboard.widget_credit_freed')}
                 </p>
               </>
             ) : <p style={{ color: 'var(--gray-600)', fontSize: '.85rem' }}>—</p>}

@@ -1,4 +1,4 @@
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 import base64
 import json
 
@@ -95,6 +95,19 @@ class VaultKeyResponse(BaseModel):
     kdf_params: str    # JSON
     dek_version: int
     recovery_enabled: bool = False
+
+
+class OwnVaultKeyResponse(VaultKeyResponse):
+    """Own envelope, plus the recovery envelope when a recovery key is set."""
+    recovery_wrapped_dek: str | None = None
+    recovery_nonce: str | None = None
+    recovery_kdf_salt: str | None = None
+    recovery_kdf_params: str | None = None
+
+
+class JoinVaultEnvelopeRequest(BaseModel):
+    code: str = Field(min_length=1, max_length=100)
+    email: str = Field(min_length=3, max_length=255)
 
 
 class VaultStatusResponse(BaseModel):

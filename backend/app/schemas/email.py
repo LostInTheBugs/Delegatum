@@ -1,4 +1,7 @@
-from pydantic import BaseModel, EmailStr, Field
+import base64
+import binascii
+
+from pydantic import BaseModel, EmailStr, Field, field_validator
 from typing import Optional
 
 
@@ -58,12 +61,36 @@ class EmailOutboxResponse(BaseModel):
     sent_at: Optional[str] = None
 
 
+class SharedSection(BaseModel):
+    """Section partagée, rechiffrée par le client sous la clé propre au lien."""
+    position: int
+    title: str = Field(max_length=500)
+    content: str  # b64 — AES-256-GCM(clé du lien, clair)
+    nonce: str    # b64 — 12 octets
+
+    @field_validator("content", "nonce")
+    @classmethod
+    def _base64(cls, v: str, info) -> str:
+        try:
+            raw = base64.b64decode(v, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise ValueError("base64 invalide") from exc
+        # GCM ajoute 16 octets : plus court, ce n'est pas un contenu chiffré.
+        if info.field_name == "nonce" and len(raw) != 12:
+            raise ValueError("nonce : 12 octets attendus")
+        if info.field_name == "content" and len(raw) < 16:
+            raise ValueError("contenu non chiffré")
+        return v
+
+
 class ShareLinkCreate(BaseModel):
     # Enveloppe JSON générée côté client : {"algo":"argon2id","salt":b64,"nonce":b64,"wrapped":b64}
     # Le code de lecture n'est JAMAIS transmis au serveur (sinon il pourrait
     # déchiffrer) — il est affiché une fois au créateur, qui le transmet à la
     # direction par un canal séparé.
+    # `wrapped` est une clé propre à ce lien, jamais la clé du coffre.
     envelope: str = Field(min_length=10)
+    sections: list[SharedSection] = Field(min_length=1)
     expires_days: Optional[int] = Field(default=14, ge=1, le=90)
 
 
@@ -90,7 +117,7 @@ class ShareLinkContent(BaseModel):
     meeting_title: str
     meeting_date: Optional[str] = None
     org_name: str
-    # Enveloppe (DEK chiffrée sous le code de lecture) — le code n'est
+    # Enveloppe (clé du lien chiffrée sous le code de lecture) — le code n'est
     # jamais transmis ; sans lui l'enveloppe est inutilisable.
     envelope: str
     sections: list[dict]

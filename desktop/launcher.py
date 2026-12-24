@@ -172,6 +172,9 @@ def main() -> None:
     os.environ.setdefault("SD_DATABASE_URL", "sqlite:///" + (data / "delegatum.db").as_posix())
     os.environ.setdefault("SD_EMAIL_DIR", str(data / "emails"))
     os.environ.setdefault("SD_SECRET_KEY", _secret_key(data))
+    # Application locale mono-poste : le MFA obligatoire des comptes
+    # privilégiés (instances web) n'a pas de sens ici.
+    os.environ.setdefault("SD_REQUIRE_PRIVILEGED_MFA", "0")
     static = resource_dir() / "static"
     if not getattr(sys, "frozen", False):
         # dev : package backend importable + front compilé du dépôt

@@ -67,6 +67,10 @@ class TestAnnualReport:
             "direction_invited": True,
         })
         assert r.status_code == 201, r.json()
+        # Date ramenée en 2026 : J+10 change d'année à partir du 22 décembre.
+        from app.models.meeting import Meeting
+        db.query(Meeting).filter(Meeting.id == r.json()["id"]).update({"date": datetime(2026, 6, 15, 10)})
+        db.commit()
 
         data = client.get("/api/stats/annual-report?year=2026", headers=h).json()
         assert data["workforce"] == [{"semester": "2026-1", "male_count": 60, "female_count": 55, "total": 115}]

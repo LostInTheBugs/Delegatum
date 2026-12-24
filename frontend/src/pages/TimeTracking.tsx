@@ -20,7 +20,8 @@ export default function TimeTracking() {
   const weeklyPool = organization?.weekly_credit_hours
   const isBureau = user?.delegue_role === 'president' || user?.delegue_role === 'vice_president' || user?.delegue_role === 'secretaire' || user?.role === 'admin'
   const [entries, setEntries] = useState<TimeEntry[]>([])
-  const [summary, setSummary] = useState({ month: '', total_hours: 0, credit_hours: 20, remaining: 20 })
+  const [summary, setSummary] = useState<{ month: string; total_hours: number; delegation_hours: number; credit_hours: number | null; remaining: number | null }>(
+    { month: '', total_hours: 0, delegation_hours: 0, credit_hours: null, remaining: null })
   const [form, setForm] = useState({ date: new Date().toISOString().slice(0, 10), hours: '', description: '', category: 'reunion' })
   const [msg, setMsg] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
@@ -83,7 +84,15 @@ export default function TimeTracking() {
         <div className="card mb-16" style={{ background: '#f0fff4', padding: 16, display: 'flex', justifyContent: 'space-around', fontSize: '.9rem' }}>
           <span>📅 {summary.month}</span>
           <span>👤 <strong>{summary.total_hours}h</strong> saisies ce mois</span>
-          {weeklyPool != null && <span>🏢 Crédit délégation (partagé) : <strong>{weeklyPool}h/sem</strong> (~{weeklyPool * 4}h/mois)</span>}
+          {weeklyPool != null && summary.credit_hours != null && (
+            <span>🏢 Délégation : <strong>{summary.delegation_hours}h</strong> / {summary.credit_hours}h ce mois
+              {' '}({weeklyPool}h/sem, crédit collectif
+              {summary.remaining != null && summary.remaining < 0
+                ? <strong style={{ color: 'var(--red)' }}> · dépassé de {Math.abs(summary.remaining)}h</strong>
+                : <> · reste {summary.remaining}h</>})
+            </span>
+          )}
+          {weeklyPool == null && <span>🏢 Délégués libérés (≥ 250 salariés) : pas de crédit d'heures</span>}
           <span style={{ color: 'var(--gray-600)', fontSize: '.8rem' }}>Art. L.415-5</span>
         </div>
 

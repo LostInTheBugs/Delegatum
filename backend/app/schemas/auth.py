@@ -34,7 +34,7 @@ class LoginRequest(BaseModel):
 
 class MfaLoginRequest(BaseModel):
     mfa_token: str
-    totp_code: str
+    totp_code: str = Field(max_length=32)  # code TOTP (6 chiffres) ou code de secours
 
 
 class RegisterRequest(BaseModel):
@@ -94,6 +94,17 @@ class MfaDisableRequest(BaseModel):
     password: str
 
 
+class MfaConfirmRequest(BaseModel):
+    """Opération sensible sur le MFA : mot de passe + code TOTP ou de secours."""
+    password: str
+    code: str = Field(max_length=32)
+
+
+class MfaBackupCodesResponse(BaseModel):
+    """Codes en clair : affichés une seule fois, à la création."""
+    backup_codes: list[str]
+
+
 # ── Invitation ────────────────────────────────────────────────────
 
 class CreateInvitationRequest(BaseModel):
@@ -135,6 +146,8 @@ class TokenResponse(BaseModel):
     token_type: str = "bearer"
     mfa_required: bool = False
     mfa_token: str | None = None
+    # Compte privilégié sans MFA : doit l'activer avant d'utiliser l'application
+    mfa_setup_required: bool = False
 
 
 class UserResponse(BaseModel):
@@ -151,6 +164,7 @@ class UserResponse(BaseModel):
     account_type: str = "delegation"
     access_expires_at: datetime | None = None
     totp_enabled: bool = False
+    mfa_setup_required: bool = False
     is_delegue_securite_sante: bool = False
     is_delegue_egalite: bool = False
 

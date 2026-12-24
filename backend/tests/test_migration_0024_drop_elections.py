@@ -68,7 +68,7 @@ def test_migration_0024_drops_elections():
         engine.dispose()
 
         # aller-retour : downgrade recrée des tables vides, upgrade les supprime à nouveau
-        _alembic(env, "downgrade", "-1")
+        _alembic(env, "downgrade", "20261125_0001_encrypt_smtp_password")
         engine = sa.create_engine(db_url)
         with engine.connect() as c:
             assert ELECTION_TABLES <= set(sa.inspect(c).get_table_names())

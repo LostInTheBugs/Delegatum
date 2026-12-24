@@ -2,20 +2,23 @@
  * shareLink.ts — Partage sécurisé d'un PV avec la direction (lien + code).
  *
  * Flux :
- *   1. Créateur (coffre déverrouillé) : génère un code de lecture aléatoire,
- *      dérive une KEK du code (Argon2id, mêmes params que le coffre) et
- *      chiffre la DEK sous cette KEK → enveloppe JSON envoyée au serveur.
- *      Le code n'est JAMAIS transmis : il est affiché une fois et transmis
- *      à la direction par un canal séparé.
- *   2. Direction (sans compte) : ouvre /p/<token>, saisit le code →
- *      dérive la même KEK → unwrap de la DEK → déchiffre les sections
- *      partagées dans SON navigateur. Le serveur ne voit jamais le clair.
+ *   1. Créateur : génère une clé aléatoire propre à ce lien, rechiffre les
+ *      sections partagées avec elle, puis chiffre cette clé sous un code de
+ *      lecture (Argon2id, mêmes paramètres que le coffre). Le serveur reçoit
+ *      l'enveloppe et la copie chiffrée, jamais le code.
+ *   2. Direction (sans compte) : ouvre /p/<token>, saisit le code → retrouve
+ *      la clé du lien → déchiffre les sections dans SON navigateur.
+ *
+ * La clé du coffre (DEK) n'est JAMAIS mise dans l'enveloppe : elle ouvre tous
+ * les PV de la délégation, y compris les sections internes.
  */
 import {
   DEFAULT_KDF_PARAMS,
   KdfParams,
   decryptSection,
   deriveKEKFromCode,
+  encryptSection,
+  generateDEK,
   unwrapDEK,
   wrapDEK,
 } from "./vault";
@@ -54,8 +57,8 @@ export interface SharedSection {
 
 const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTVWXYZ23456789"; // Crockford, sans I/L/O/U
 
-/** Code de lecture : 12 caractères lisibles (~59 bits d'entropie — la DEK
- *  wrappée vit côté serveur, donc on veut de la marge contre une attaque
+/** Code de lecture : 12 caractères lisibles (~59 bits d'entropie — la clé
+ *  enveloppée vit côté serveur, donc on veut de la marge contre une attaque
  *  hors ligne par l'hébergeur; 8 caractères (~40 bits) était trop court. */
 export function generateReadCode(length = 12): string {
   const alphabetLen = CODE_ALPHABET.length
@@ -74,15 +77,14 @@ export function generateReadCode(length = 12): string {
   return code
 }
 
-/**
- * Chiffre la DEK sous un code de lecture.
- * Retourne { code, envelope } — le code reste côté client.
- */
-export async function wrapDEKForSharing(
-  dek: Uint8Array,
-  code: string,
-): Promise<{ code: string; envelope: string }> {
-  const wrapped = await wrapDEK(dek, code);
+/** Saisie du code : minuscules, espaces et tirets acceptés. */
+export function normalizeReadCode(raw: string): string {
+  return raw.replace(/[^0-9a-zA-Z]/g, "").toUpperCase();
+}
+
+/** Chiffre la clé d'un lien sous son code de lecture. */
+export async function wrapShareKey(shareKey: Uint8Array, code: string): Promise<string> {
+  const wrapped = await wrapDEK(shareKey, code);
   const envelope: ShareEnvelope = {
     algo: "argon2id",
     salt: b64encode(wrapped.kdfSalt),
@@ -90,14 +92,46 @@ export async function wrapDEKForSharing(
     wrapped: b64encode(wrapped.wrapped),
     params: wrapped.kdfParams,
   };
-  return { code, envelope: JSON.stringify(envelope) };
+  return JSON.stringify(envelope);
 }
 
 /**
- * Déchiffre la DEK depuis l'enveloppe avec le code de lecture.
+ * Prépare un partage : copie des sections `partage`, rechiffrée sous une clé
+ * neuve. `dek` sert à lire les sections du coffre (inutile si le PV est en clair).
+ */
+export async function createSharePackage(
+  sections: { title: string; visibility: string; content: string; nonce: string | null }[],
+  dek: Uint8Array | null,
+): Promise<{ code: string; envelope: string; sections: SharedSection[] }> {
+  const shareKey = generateDEK();
+  try {
+    const out: SharedSection[] = [];
+    for (const s of sections.filter(x => x.visibility === "partage")) {
+      let plain = b64decode(s.content);
+      if (s.nonce) {
+        if (!dek) throw new Error("Le coffre est verrouillé");
+        plain = await decryptSection(dek, plain, b64decode(s.nonce));
+      }
+      const enc = await encryptSection(shareKey, plain);
+      out.push({
+        position: out.length,
+        title: s.title,
+        content: b64encode(enc.ciphertext),
+        nonce: b64encode(enc.nonce),
+      });
+    }
+    const code = generateReadCode();
+    return { code, envelope: await wrapShareKey(shareKey, code), sections: out };
+  } finally {
+    shareKey.fill(0);
+  }
+}
+
+/**
+ * Retrouve la clé du lien depuis l'enveloppe, avec le code de lecture.
  * Lance WrongPasswordError si le code est incorrect.
  */
-export async function unwrapSharedDEK(
+export async function unwrapShareKey(
   envelopeJson: string,
   code: string,
 ): Promise<Uint8Array> {
@@ -112,17 +146,17 @@ export async function unwrapSharedDEK(
 }
 
 /**
- * Déchiffre les sections partagées avec la DEK retrouvée.
+ * Déchiffre les sections partagées avec la clé du lien.
  * Retourne [{ position, title, text }] — clair côté client uniquement.
  */
 export async function decryptSharedSections(
-  dek: Uint8Array,
+  shareKey: Uint8Array,
   sections: SharedSection[],
 ): Promise<{ position: number; title: string; text: string }[]> {
   const out: { position: number; title: string; text: string }[] = [];
   for (const s of sections) {
     if (s.nonce) {
-      const plain = await decryptSection(dek, b64decode(s.content), b64decode(s.nonce));
+      const plain = await decryptSection(shareKey, b64decode(s.content), b64decode(s.nonce));
       out.push({ position: s.position, title: s.title, text: new TextDecoder().decode(plain) });
     } else {
       // Section en clair (coffre inactif) — le contenu est du texte brut encodé

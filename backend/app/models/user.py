@@ -66,6 +66,8 @@ class User(Base):
     language = Column(String(5), default="fr")  # fr, en, de, pt
 
     # Crédit d'heures mensuel (pour le suivi des heures de mandat)
+    # Obsolète depuis 2026.12.002 : le crédit L.415-5 est collectif (Organization.weekly_credit_hours),
+    # plus un forfait de 20 h par délégué. Colonne conservée pour compatibilité.
     monthly_credit_hours = Column(Float, default=20.0)
 
     # Désignations spéciales (Art. L.414-2 et L.414-3)

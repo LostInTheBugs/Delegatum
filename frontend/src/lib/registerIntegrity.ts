@@ -16,7 +16,9 @@ export interface DossierEvent {
   id: number
   entry_id: number | null
   action: string
+  actor_id?: number | null
   actor_name: string
+  organization_id?: number | null
   at: string | null
   payload_json: string
   prev_hash: string
@@ -75,6 +77,11 @@ export interface VerifyResult {
   headHash: string | null
   chainOk: boolean
   firstBrokenIndex: number | null
+  /** Auteur et organisation liés au hash et cohérents avec l'événement (v2026.12.002). */
+  attributionOk: boolean
+  attributionMismatches: number[]
+  /** Événements antérieurs à v2026.12.002, sans identité dans le hash. */
+  legacyUnbound: number
   projectionOk: boolean
   mismatches: FieldMismatch[]
   sealsOk: boolean
@@ -248,6 +255,28 @@ export async function verifyDossier(dossier: Dossier): Promise<VerifyResult> {
     prev = ev.event_hash
   }
 
+  // 1 bis. Attribution : l'auteur et l'organisation inscrits dans le payload
+  // haché doivent correspondre aux champs de l'événement.
+  const attributionMismatches: number[] = []
+  let legacyUnbound = 0
+  for (const ev of events) {
+    let p: Record<string, unknown>
+    try {
+      p = JSON.parse(ev.payload_json)
+    } catch {
+      continue
+    }
+    if (!('actor_id' in p && 'org_id' in p && 'actor_name' in p)) {
+      legacyUnbound++
+      continue
+    }
+    const nameMatch = (p.actor_name ?? '') === (ev.actor_name ?? '')
+    const idMatch = ev.actor_id === undefined || (p.actor_id ?? null) === (ev.actor_id ?? null)
+    const orgMatch = ev.organization_id === undefined || p.org_id === ev.organization_id
+    if (!nameMatch || !idMatch || !orgMatch) attributionMismatches.push(ev.id)
+  }
+  const attributionOk = attributionMismatches.length === 0
+
   // 2. Projection : le registre affiché doit correspondre au journal rejoué
   const states = replayEntries(events)
   const mismatches: FieldMismatch[] = []
@@ -295,11 +324,14 @@ export async function verifyDossier(dossier: Dossier): Promise<VerifyResult> {
   }
 
   return {
-    ok: chainOk && mismatches.length === 0 && sealsOk,
+    ok: chainOk && attributionOk && mismatches.length === 0 && sealsOk,
     eventCount: events.length,
     headHash: dossier.chain?.head_hash ?? (events.length ? events[events.length - 1].event_hash : null),
     chainOk,
     firstBrokenIndex,
+    attributionOk,
+    attributionMismatches,
+    legacyUnbound,
     projectionOk: mismatches.length === 0,
     mismatches,
     sealsOk,

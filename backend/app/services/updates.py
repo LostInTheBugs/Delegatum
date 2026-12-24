@@ -178,6 +178,8 @@ def _upd_state() -> dict:
             "applied": str(app.get("applied") or ""),
             "applied_at": float(app.get("at") or 0),
             "result": str(app.get("result") or ""),
+            # Version dont la dernière application a échoué ("" sinon)
+            "failed": str(app.get("failed") or ""),
             "running": str(app.get("running") or ""),
             "running_at": float(app.get("running_at") or 0),
         },
@@ -233,7 +235,11 @@ def _upd_tick() -> None:
     )
     if due:
         st = _upd_run_check()
-    if st["available"] and st["settings"]["upd_apply_auto"] and not st["request"]:
+    # Après un échec, on ne relance pas la même version en boucle : il faut une
+    # demande manuelle (bouton « Mettre à jour ») ou une version plus récente.
+    already_failed = bool(st["latest"]) and st["applier"]["failed"] == st["latest"]["version"]
+    if (st["available"] and st["settings"]["upd_apply_auto"]
+            and not st["request"] and not already_failed):
         _upd_request_write(st["latest"]["version"], "application automatique")
 
 

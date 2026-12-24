@@ -7,12 +7,13 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.deps import get_current_user, require_access
-from app.models import User, Organization
+from app.core.permissions import effective_level, is_access_expired
+from app.models import User, UserRole, Organization
 from app.models.email import EmailConfig, EmailEventType, TransportMode
 from app.models.minute import Minute, MinuteSection, MinutePublication, MinuteStatus, SectionVisibility
 from app.models.meeting import Meeting
 from app.models.vault_key import VaultKey
-from app.routes.share import create_share_link, share_link_url
+from app.routes.share import create_share_link, revoke_active_links, share_link_url
 from app.schemas.email import ShareLinkCreate, ShareLinkCreateResponse
 from app.schemas.minute import (
     MinuteResponse, MinuteDetailResponse, CreateMinuteRequest, UpdateSectionsRequest,
@@ -288,6 +289,19 @@ def update_sections(
     if not minute:
         raise HTTPException(status_code=404, detail="PV non trouvé")
 
+    # Un PV validé engage le bureau : seuls le rédacteur, le bureau et
+    # l'administrateur peuvent encore le modifier.
+    if (
+        minute.status in (MinuteStatus.valide, MinuteStatus.diffuse)
+        and current_user.id != minute.created_by_id
+        and current_user.role != UserRole.admin
+        and current_user.delegue_role.value not in BUREAU_ROLES
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="Ce PV est validé : seuls son rédacteur, le bureau et l'administrateur peuvent le modifier",
+        )
+
     # Encryption guard
     _check_encryption_guard(current_user.organization_id, body.sections, db)
 
@@ -344,6 +358,7 @@ def update_sections(
         minute.status = MinuteStatus.brouillon
         minute.validated_by_id = None
         minute.validated_at = None
+        revoke_active_links(db, minute.id)
 
     db.commit()
     db.refresh(minute)
@@ -444,8 +459,9 @@ def create_minute_share_link(
 ):
     """Crée un lien de lecture sécurisé + met en file l'email à la direction.
 
-    L'enveloppe (DEK chiffrée sous le code de lecture) vient du client ;
-    le serveur ne voit jamais le code ni le clair. Le lien est envoyé par
+    Le client génère une clé pour ce lien, rechiffre les sections partagées
+    avec elle et l'enveloppe sous le code de lecture. Le serveur ne voit
+    jamais le code ni le clair. Le lien est envoyé par
     email à direction_email (config), le code est communiqué par l'envoyeur
     par un canal séparé.
     """
@@ -465,7 +481,16 @@ def create_minute_share_link(
     if cfg is None or not cfg.enabled or not cfg.direction_email:
         raise HTTPException(status_code=409, detail="Notifications désactivées ou adresse de la direction non configurée (Mon organisation → Notifications)")
 
-    link = create_share_link(db, minute, current_user, body.envelope, body.expires_days)
+    # La copie envoyée doit correspondre aux sections partagées enregistrées :
+    # ni section interne ajoutée par erreur, ni version périmée du PV.
+    expected = [s.title for s in minute.sections if s.visibility == SectionVisibility.partage]
+    if not expected:
+        raise HTTPException(status_code=409, detail="Ce PV n'a aucune section partagée avec la direction")
+    if [s.title for s in body.sections] != expected:
+        raise HTTPException(status_code=409, detail="Le PV a changé depuis son ouverture : rechargez la page avant de le partager")
+
+    link = create_share_link(db, minute, current_user, body.envelope,
+                             [s.model_dump() for s in body.sections], body.expires_days)
     base_url = str(request.base_url)
     share_url = share_link_url(base_url, link.token)
 
@@ -517,6 +542,9 @@ def send_minute_to_delegation(
         User.organization_id == current_user.organization_id,
         User.is_active == True,  # noqa: E712
     ).all()
+    # Uniquement ceux qui peuvent lire les PV (ni salariés, ni comptes extérieurs)
+    members = [m for m in members
+               if not is_access_expired(m) and effective_level(m, "meetings", db) != "none"]
     base_url = str(request.base_url)
     queued = 0
     for member in members:

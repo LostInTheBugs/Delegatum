@@ -5,7 +5,7 @@ COPY package.json package-lock.json* ./
 RUN npm ci
 COPY . .
 # Inject VERSION from build arg (docker-compose passes it)
-ARG VERSION=2026.11.010
+ARG VERSION=0.0.0
 RUN echo "$VERSION" > /app/VERSION
 RUN npm run build
 

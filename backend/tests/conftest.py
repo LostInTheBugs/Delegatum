@@ -30,6 +30,8 @@ os.environ["SD_BCRYPT_ROUNDS"] = "4"
 os.environ["SD_ARGON2_TIME_COST"] = "1"
 os.environ["SD_ARGON2_MEMORY_COST"] = "16384"
 os.environ["SD_UPDATE_LOOP"] = "0"
+# MFA obligatoire désactivé par défaut dans les tests (testé dans test_privileged_mfa.py)
+os.environ["SD_REQUIRE_PRIVILEGED_MFA"] = "0"
 os.makedirs(os.environ["SD_EMAIL_DIR"], exist_ok=True)
 
 from app.main import app

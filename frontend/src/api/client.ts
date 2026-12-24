@@ -13,6 +13,8 @@ interface UserResponse {
   role: string
   account_type: string
   totp_enabled: boolean
+  /** Compte privilégié (admin, bureau) qui doit activer le MFA (2026.12.002). */
+  mfa_setup_required?: boolean
   is_delegue_securite_sante: boolean
   is_delegue_egalite: boolean
 }
@@ -64,6 +66,15 @@ interface TokenResponse {
   token_type: string
   mfa_required?: boolean
   mfa_token?: string | null
+  mfa_setup_required?: boolean
+}
+
+/** Erreur renvoyée par l'API, avec son statut HTTP. */
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message)
+    this.name = 'ApiError'
+  }
 }
 
 async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
@@ -76,7 +87,7 @@ async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
   const res = await fetch(`${API_BASE}${url}`, { ...options, headers })
   if (!res.ok) {
     const body = await res.json().catch(() => ({}))
-    throw new Error(body.detail || `Erreur ${res.status}`)
+    throw new ApiError(body.detail || `Erreur ${res.status}`, res.status)
   }
   return res.json()
 }
@@ -108,6 +119,39 @@ export function getDashboard(): Promise<DashboardResponse> {
 
 export function mfaLogin(mfa_token: string, totp_code: string): Promise<TokenResponse> {
   return request('/auth/mfa/login', { method: 'POST', body: JSON.stringify({ mfa_token, totp_code }) })
+}
+
+const post = (body: unknown): RequestInit => ({ method: 'POST', body: JSON.stringify(body) })
+
+export function mfaSetup(): Promise<{ secret: string; qr_code_b64: string; uri: string }> {
+  return request('/auth/mfa/setup', { method: 'POST' })
+}
+
+/** Active le MFA ; les codes de secours ne sont renvoyés que cette fois. */
+export function mfaVerify(totp_code: string): Promise<{ backup_codes: string[] }> {
+  return request('/auth/mfa/verify', post({ totp_code }))
+}
+
+export function mfaDisable(password: string): Promise<{ status: string }> {
+  return request('/auth/mfa/disable', post({ password }))
+}
+
+export function getBackupCodesLeft(): Promise<{ remaining: number }> {
+  return request('/auth/mfa/backup-codes')
+}
+
+export function mfaRegenerateBackupCodes(password: string, code: string): Promise<{ backup_codes: string[] }> {
+  return request('/auth/mfa/backup-codes', post({ password, code }))
+}
+
+/** Changement de téléphone : retire le MFA et renvoie un nouveau jeton. */
+export function mfaReset(password: string, code: string): Promise<TokenResponse> {
+  return request('/auth/mfa/reset', post({ password, code }))
+}
+
+/** Admin : retire le MFA d'un membre qui a perdu son téléphone. */
+export function resetMemberMfa(userId: number): Promise<{ id: number; mfa_reset: boolean }> {
+  return request(`/organization/members/${userId}/mfa-reset`, { method: 'POST' })
 }
 
 export function createInvitation(data: {
@@ -277,6 +321,9 @@ export interface RegisterSealInfo {
   event_count: number
   head_signature: string
   tsa_status: string
+  /** Vérification indépendante du jeton RFC 3161 (v2026.12.002). */
+  tsa_check?: 'verified' | 'imprint_ok' | 'mismatch' | 'invalid' | 'none' | 'unavailable' | null
+  tsa_gen_time?: string | null
   auto: boolean
 }
 
@@ -286,11 +333,18 @@ export interface RegisterIntegrity {
   head_hash: string | null
   last_event_at: string | null
   chain_ok: boolean
+  attribution_ok: boolean
+  attribution_mismatches: number[]
+  attribution_legacy_unbound: number
   projection_ok: boolean
   projection_mismatches: { entry_id: number; field: string; expected: string; actual: string }[]
   seals_ok: boolean
   seals_checked: number
   broken_seals: number[]
+  tsa_checked: number | null
+  tsa_verified: number
+  tsa_imprint_only: number
+  tsa_mismatch: number[]
   seals: RegisterSealInfo[]
 }
 
@@ -590,6 +644,11 @@ export function deleteVaultRecoveryKey(): Promise<VaultStatusResponse> {
 
 export function attachInvitationEnvelope(invitationId: number, envelope: VaultEnvelope): Promise<VaultKeyResponse> {
   return request(`/invitations/${invitationId}/vault-envelope`, { method: 'POST', body: JSON.stringify(envelope) })
+}
+
+/** Donne le coffre à un membre arrivé sans clé (enveloppe sous un code à lui transmettre). */
+export function grantMemberVaultKey(userId: number, envelope: VaultEnvelope): Promise<{ granted: boolean }> {
+  return request(`/vault/members/${userId}/key`, post(envelope))
 }
 
 export function getJoinVaultEnvelope(code: string, email: string): Promise<VaultKeyResponse> {

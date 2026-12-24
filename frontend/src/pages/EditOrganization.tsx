@@ -7,9 +7,14 @@ import VaultCreate from '../components/VaultCreate'
 import RecoveryKeyManager from '../components/RecoveryKeyManager'
 import * as api from '../api/client'
 import { useT } from '../i18n/I18nContext'
+import { b64encode, generateReadCode } from '../lib/shareLink'
+import { getSessionDEK, wrapDEK } from '../lib/vault'
+import { groupCode } from '../lib/vaultSession'
 
 interface Member {
   id: number; full_name: string; role: string; delegue_status: string; delegue_role: string
+  account_type: string; totp_enabled: boolean
+  is_delegue_securite_sante: boolean; is_delegue_egalite: boolean
 }
 
 export default function EditOrganization() {
@@ -31,6 +36,7 @@ export default function EditOrganization() {
   })
   const [msg, setMsg] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
+  const [vaultCode, setVaultCode] = useState<{ name: string; code: string } | null>(null)
   const [members, setMembers] = useState<Member[]>([])
   const [modules, setModules] = useState<string[]>(organization?.enabled_modules || [])
   const [availableModules, setAvailableModules] = useState<string[]>([...api.ALL_MODULES])
@@ -68,13 +74,45 @@ export default function EditOrganization() {
   async function toggleRole(member: Member) {
     if (!isAdmin) return
     const newRole = member.role === 'admin' ? 'member' : 'admin'
+    setErr(null)
     try {
-      await fetch(`/api/organization/members/${member.id}/role`, {
+      const r = await fetch(`/api/organization/members/${member.id}/role`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
         body: JSON.stringify({ role: newRole }),
       })
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || 'Erreur')
       setMembers(prev => prev.map(m => m.id === member.id ? { ...m, role: newRole } : m))
+    } catch (e: any) { setErr(e.message) }
+  }
+
+  async function resetMfa(member: Member) {
+    if (!confirm(t('org.mfa_reset_confirm').replace('{name}', member.full_name))) return
+    setErr(null)
+    try {
+      await api.resetMemberMfa(member.id)
+      setMsg(`✅ ${t('org.mfa_reset_done').replace('{name}', member.full_name)}`)
+      loadMembers()
+    } catch (e: any) { setErr(e.message) }
+  }
+
+  const canHoldVaultKey = (m: Member) => m.account_type === 'delegation'
+    && (m.delegue_status !== 'employe' || m.is_delegue_securite_sante || m.is_delegue_egalite)
+
+  /** Membre arrivé sans clé : enveloppe la clé du coffre sous un code à lui remettre. */
+  async function grantVault(member: Member) {
+    setErr(null); setVaultCode(null)
+    try {
+      const dek = getSessionDEK()
+      if (!dek) throw new Error(t('vault.minutes_locked'))
+      // Le code affiché, tirets compris, sera le mot de passe du coffre de ce membre.
+      const code = groupCode(generateReadCode(24))
+      const env = await wrapDEK(dek, code)
+      await api.grantMemberVaultKey(member.id, {
+        wrapped_dek: b64encode(env.wrapped), nonce: b64encode(env.nonce),
+        kdf_salt: b64encode(env.kdfSalt), kdf_params: JSON.stringify(env.kdfParams),
+      })
+      setVaultCode({ name: member.full_name, code })
     } catch (e: any) { setErr(e.message) }
   }
 
@@ -241,6 +279,15 @@ export default function EditOrganization() {
           <p style={{ color: 'var(--gray-600)', marginBottom: 12 }}>
             Les administrateurs peuvent modifier l'organisation et gérer les rôles.
           </p>
+          {vaultCode && (
+            <div className="success-msg" style={{ marginBottom: 12 }}>
+              {t('org.vault_granted').replace('{name}', vaultCode.name)}
+              <div style={{ fontFamily: 'monospace', fontSize: '1.1rem', fontWeight: 700, margin: '8px 0', wordBreak: 'break-all' }}>{vaultCode.code}</div>
+              <button type="button" className="btn btn-secondary" style={{ width: 'auto' }} onClick={() => setVaultCode(null)}>
+                {t('org.vault_code_given')}
+              </button>
+            </div>
+          )}
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '.85rem' }}>
             <thead><tr style={{ borderBottom: '2px solid var(--gray-300)' }}>
               <th style={{ padding: '8px', textAlign: 'left' }}>Membre</th>
@@ -270,6 +317,24 @@ export default function EditOrganization() {
                       }}>
                       {m.role === 'admin' ? 'Rétrograder' : 'Promouvoir admin'}
                     </button>
+                    {m.id !== user?.id && m.totp_enabled && (
+                      <button onClick={() => resetMfa(m)} title={t('org.mfa_reset_hint')}
+                        style={{
+                          background: 'var(--gray-300)', color: 'inherit', border: 'none',
+                          padding: '4px 12px', borderRadius: 4, cursor: 'pointer', fontSize: '.75rem', marginRight: 6
+                        }}>
+                        📵 {t('org.mfa_reset')}
+                      </button>
+                    )}
+                    {m.id !== user?.id && status === 'unlocked' && canHoldVaultKey(m) && (
+                      <button onClick={() => grantVault(m)} title={t('org.vault_grant_hint')}
+                        style={{
+                          background: 'var(--gray-300)', color: 'inherit', border: 'none',
+                          padding: '4px 12px', borderRadius: 4, cursor: 'pointer', fontSize: '.75rem', marginRight: 6
+                        }}>
+                        🔐 {t('org.vault_grant')}
+                      </button>
+                    )}
                     {m.id !== user?.id && (
                       <button onClick={() => removeMember(m)}
                         style={{

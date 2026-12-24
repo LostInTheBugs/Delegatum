@@ -127,3 +127,31 @@ class TestRecoveryKey:
         client.put("/api/vault/recovery-key", headers={"Authorization": f"Bearer {t['sophie_token']}"}, json=_make_envelope())
         r = client.delete("/api/vault/recovery-key", headers={"Authorization": f"Bearer {t['tom_token']}"})
         assert r.status_code == 403
+
+
+class TestRecoveryEnvelopeReturned:
+    """Le navigateur a besoin de l'enveloppe de récupération pour ouvrir le coffre."""
+
+    def test_own_key_includes_recovery_envelope(self, client, org_with_users):
+        h = {"Authorization": f"Bearer {org_with_users['sophie_token']}"}
+        client.post("/api/vault", headers=h, json=_make_envelope())
+        assert client.get("/api/vault/key", headers=h).json()["recovery_wrapped_dek"] is None
+        env = _make_envelope()
+        client.put("/api/vault/recovery-key", headers=h, json=env)
+        key = client.get("/api/vault/key", headers=h).json()
+        assert key["recovery_wrapped_dek"] == env["wrapped_dek"]
+        assert key["recovery_nonce"] == env["nonce"]
+        assert key["recovery_kdf_salt"] == env["kdf_salt"]
+        assert key["recovery_kdf_params"] == env["kdf_params"]
+
+    def test_each_bureau_member_has_their_own_recovery_key(self, client, org_with_users):
+        sophie = {"Authorization": f"Bearer {org_with_users['sophie_token']}"}
+        marc = {"Authorization": f"Bearer {org_with_users['marc_token']}"}
+        client.post("/api/vault", headers=sophie, json=_make_envelope())
+        marc_id = client.get("/api/auth/me", headers=marc).json()["id"]
+        assert client.put("/api/vault/recovery-key", headers=marc, json=_make_envelope()).status_code == 404
+        assert client.post(f"/api/vault/members/{marc_id}/key", headers=sophie, json=_make_envelope()).status_code == 201
+
+        assert client.put("/api/vault/recovery-key", headers=marc, json=_make_envelope()).status_code == 200
+        assert client.get("/api/vault/status", headers=marc).json()["recovery_enabled"] is True
+        assert client.get("/api/vault/status", headers=sophie).json()["recovery_enabled"] is False

@@ -289,3 +289,153 @@ def test_auto_seal_only_when_new_events(client, org_with_users, monkeypatch):
     assert seals == 1
     assert db.query(SafetyRegisterSeal).count() == 2
     db.close()
+
+
+# ───────────────────────────────────────────── audit 2026.12.002
+
+
+def test_attribution_bound_to_hash(client, org_with_users):
+    """CODE-01 : l'auteur et l'organisation font partie du contenu haché."""
+    _create(client, org_with_users["marc_token"])
+    db = SessionLocal()
+    ev = db.query(SafetyRegisterEvent).order_by(SafetyRegisterEvent.id.desc()).first()
+    import json as _json
+    p = _json.loads(ev.payload_json)
+    assert p["actor_id"] == ev.actor_id and p["org_id"] == ev.organization_id
+    assert p["actor_name"] == ev.actor_name
+    db.close()
+    d = client.get("/api/safety-register/integrity", headers=_h(org_with_users["marc_token"])).json()
+    assert d["attribution_ok"] is True and d["attribution_legacy_unbound"] == 0
+
+
+def test_attribution_tampering_detected(client, org_with_users):
+    """Changer l'auteur d'un événement (colonnes) sans toucher au payload est détecté."""
+    _create(client, org_with_users["marc_token"])
+    db = SessionLocal()
+    ev = db.query(SafetyRegisterEvent).order_by(SafetyRegisterEvent.id.desc()).first()
+    ev.actor_id = org_with_users["sophie_id"] if "sophie_id" in org_with_users else (ev.actor_id or 0) + 1
+    ev.actor_name = "Quelqu'un d'autre"
+    db.commit()
+    eid = ev.id
+    db.close()
+    d = client.get("/api/safety-register/integrity", headers=_h(org_with_users["marc_token"])).json()
+    assert d["chain_ok"] is True
+    assert d["attribution_ok"] is False and d["ok"] is False
+    assert eid in d["attribution_mismatches"]
+
+
+def test_legacy_events_without_identity_stay_valid(client, org_with_users):
+    """Les événements antérieurs (sans identité dans le hash) restent valides, signalés à part."""
+    db = SessionLocal()
+    org_id = org_with_users["org_id"]
+    payload = register_chain.canonical_json({"action": "create", "entry_id": None, "at": "2026-01-01T00:00:00"})
+    prev = register_chain.last_event(db, org_id)
+    prev_hash = prev.event_hash if prev else register_chain.GENESIS
+    db.add(SafetyRegisterEvent(
+        organization_id=org_id, entry_id=None, action="create", actor_id=None, actor_name="Ancien",
+        at=register_chain.now_utc(), payload_json=payload, prev_hash=prev_hash,
+        event_hash=register_chain.compute_event_hash(prev_hash, payload),
+    ))
+    db.commit()
+    db.close()
+    d = client.get("/api/safety-register/integrity", headers=_h(org_with_users["marc_token"])).json()
+    assert d["chain_ok"] is True and d["attribution_ok"] is True
+    assert d["attribution_legacy_unbound"] == 1
+
+
+def test_concurrent_fork_rejected(client, org_with_users):
+    """CODE-02 : deux maillons ne peuvent pas avoir le même prédécesseur."""
+    import pytest
+    from sqlalchemy.exc import IntegrityError
+
+    _create(client, org_with_users["marc_token"])
+    db = SessionLocal()
+    first = db.query(SafetyRegisterEvent).order_by(SafetyRegisterEvent.id.asc()).first()
+    payload = register_chain.canonical_json({"action": "create", "entry_id": None, "fork": True})
+    db.add(SafetyRegisterEvent(
+        organization_id=first.organization_id, entry_id=None, action="create",
+        at=register_chain.now_utc(), payload_json=payload, prev_hash=first.prev_hash,
+        event_hash=register_chain.compute_event_hash(first.prev_hash, payload),
+    ))
+    with pytest.raises(IntegrityError):
+        db.commit()
+    db.rollback()
+    db.close()
+
+
+def _local_tsa(tmp_path):
+    """Petite autorité d'horodatage locale (CA + certificat TSA) pour les tests."""
+    import shutil
+    import subprocess
+    import pytest
+
+    if shutil.which("openssl") is None:
+        pytest.skip("openssl absent")
+    d = tmp_path
+    run = lambda *a: subprocess.run(list(a), cwd=d, check=True, capture_output=True)  # noqa: E731
+    run("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", "ca.key", "-out", "ca.pem",
+        "-days", "2", "-subj", "/CN=Test CA", "-addext", "basicConstraints=critical,CA:TRUE",
+        "-addext", "keyUsage=critical,keyCertSign,cRLSign")
+    run("openssl", "req", "-newkey", "rsa:2048", "-nodes", "-keyout", "tsa.key", "-out", "tsa.csr",
+        "-subj", "/CN=Test TSA")
+    (d / "ext.cnf").write_text("extendedKeyUsage=critical,timeStamping\nbasicConstraints=CA:FALSE\n")
+    run("openssl", "x509", "-req", "-in", "tsa.csr", "-CA", "ca.pem", "-CAkey", "ca.key", "-CAcreateserial",
+        "-out", "tsa.pem", "-days", "2", "-extfile", "ext.cnf")
+    (d / "tsa.cnf").write_text(
+        "[ tsa ]\ndefault_tsa = tsa_config\n[ tsa_config ]\n"
+        f"dir = {d}\nserial = $dir/serial\nsigner_cert = $dir/tsa.pem\nsigner_key = $dir/tsa.key\n"
+        "signer_digest = sha256\ndefault_policy = 1.2.3.4.1\ndigests = sha256\n"
+        "accuracy = secs:1\ness_cert_id_alg = sha256\n"
+    )
+    (d / "serial").write_text("01\n")
+
+    def stamp(manifest: str) -> str:
+        import base64
+        (d / "m.txt").write_bytes(manifest.encode("utf-8"))
+        run("openssl", "ts", "-query", "-data", "m.txt", "-sha256", "-cert", "-out", "q.tsq")
+        run("openssl", "ts", "-reply", "-config", "tsa.cnf", "-queryfile", "q.tsq", "-out", "r.tsr")
+        return base64.b64encode((d / "r.tsr").read_bytes()).decode("ascii")
+
+    return stamp, str(d / "ca.pem")
+
+
+def test_tsa_token_verified_against_manifest(tmp_path, monkeypatch):
+    """CODE-03 : le jeton RFC 3161 est vérifié cryptographiquement, pas seulement stocké."""
+    stamp, cafile = _local_tsa(tmp_path)
+    manifest = "DELEGATUM SAFETY REGISTER v1\norg_id: 1\nevents: 3\nhead_hash: abc\n"
+    token = stamp(manifest)
+
+    monkeypatch.setenv("SD_TSA_CAFILE", cafile)
+    assert register_chain.verify_tsa_token(manifest, token)["status"] == "verified"
+
+    # TSA hors du magasin de certificats : empreinte vérifiée, signature non validée
+    monkeypatch.setenv("SD_TSA_CAFILE", str(tmp_path / "tsa.csr"))
+    r = register_chain.verify_tsa_token(manifest, token)
+    assert r["status"] == "imprint_ok" and r["gen_time"]
+
+    # Manifeste altéré : le jeton ne correspond plus
+    monkeypatch.setenv("SD_TSA_CAFILE", cafile)
+    assert register_chain.verify_tsa_token(manifest.replace("events: 3", "events: 2"), token)["status"] == "mismatch"
+    assert register_chain.verify_tsa_token(manifest, None)["status"] == "none"
+    assert register_chain.verify_tsa_token(manifest, "dGVzdA==")["status"] == "invalid"
+
+
+def test_integrity_reports_tsa_separately(client, org_with_users, monkeypatch, tmp_path):
+    stamp, cafile = _local_tsa(tmp_path)
+    monkeypatch.setenv("SD_TSA_CAFILE", cafile)
+    monkeypatch.setattr(register_chain, "tsa_stamp", lambda m: ("ok", "http://tsa.test", stamp(m)))
+    _create(client, org_with_users["marc_token"])
+    r = client.post("/api/safety-register/seal", headers=_h(org_with_users["sophie_token"]))
+    assert r.status_code == 200, r.text
+    d = client.get("/api/safety-register/integrity", headers=_h(org_with_users["marc_token"])).json()
+    assert d["ok"] is True and d["tsa_verified"] == 1 and d["tsa_mismatch"] == []
+    assert d["seals"][0]["tsa_check"] == "verified"
+
+    # Le manifeste stocké est réécrit : la cohérence interne casse ET le jeton ne correspond plus
+    db = SessionLocal()
+    s = db.query(SafetyRegisterSeal).order_by(SafetyRegisterSeal.id.desc()).first()
+    s.manifest = s.manifest.replace("org_name:", "org_name: X")
+    db.commit()
+    db.close()
+    d = client.get("/api/safety-register/integrity", headers=_h(org_with_users["marc_token"])).json()
+    assert d["ok"] is False and d["tsa_mismatch"]

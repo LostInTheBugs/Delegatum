@@ -104,7 +104,12 @@ export default function Meetings() {
 
   async function deleteMeeting(id: number) {
     if (!confirm('Supprimer cette réunion ?')) return
-    try { await fetch(`/api/meetings/${id}`, { method: 'DELETE', headers: h }); loadMeetings() } catch { /* */ }
+    setErr(null)
+    try {
+      const r = await fetch(`/api/meetings/${id}`, { method: 'DELETE', headers: h })
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || 'Erreur')
+      loadMeetings()
+    } catch (e: any) { setErr(e.message) }
   }
 
   const formatDate = (d: string) => new Date(d).toLocaleString('fr-LU', { dateStyle: 'long', timeStyle: 'short' })

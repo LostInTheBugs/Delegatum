@@ -31,6 +31,11 @@ Kopieren Sie `.env.example` nach `.env` und passen Sie die Variablen an:
 | `SD_INSTANCE_ADMIN_EMAILS` | Kommagetrennte Liste der als Instanzadministratoren autorisierten E-Mail-Adressen (siehe Updates); leer lassen für Single-Organisation Admin-Fallback | — |
 | `SD_UPDATE_NO_BUILD` | `1` auf kleinen Servern, um den Bau von Docker-Images zu verweigern — deployed vorbereitete Images | `0` (Build erlaubt) |
 | `SD_UPDATE_LOOP` | `0` zur Deaktivierung der Hintergrund-Check-Schleife (der 🔎-Check in der Admin-Oberfläche funktioniert weiterhin) | `1` (Schleife aktiv) |
+| `SD_BASE_URL` | Öffentliche URL der Instanz, für Links in E-Mails | — |
+| `SD_REQUIRE_PRIVILEGED_MFA` | MFA-Pflicht für Administratoren und den Vorstand | `1` |
+| `SD_MFA_EXEMPT_ORGS` | Von der MFA-Pflicht ausgenommene Organisationen (Slugs, nur für die öffentliche Demo) | — |
+
+> 🆘 **MFA-Telefon verloren**: einen der 10 bei der Aktivierung ausgegebenen Backup-Codes verwenden oder einen Administrator bitten, die MFA zurückzusetzen. Letzter Ausweg, auf dem Server: `docker compose exec backend python scripts/reset_mfa.py <email>`.
 
 Der Port kann über die Umgebungsvariable `SD_PORT` in allen Kontexten (Docker, lokale Entwicklung) überschrieben werden. Alle Konfigurationsdateien referenzieren standardmäßig Port 8005.
 

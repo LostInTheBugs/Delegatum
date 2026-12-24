@@ -72,11 +72,14 @@ def _compose_exec(*cmd: str, _stdin: str | None = None) -> str:
     return res.stdout
 
 
-def _compose_up(*args: str) -> None:
-    """Lancer `docker compose up …`."""
+def _compose_up(*args: str, version: str = "") -> None:
+    """Lancer `docker compose up …` (version = argument de construction des images,
+    prioritaire sur une éventuelle ligne VERSION= restée dans .env)."""
+    env = {**os.environ, "VERSION": version} if version else None
     res = subprocess.run(
         ["docker", "compose", "up", *args],
         cwd=APP_DIR,
+        env=env,
         capture_output=True,
         text=True,
         timeout=1800,
@@ -179,12 +182,19 @@ def _find_dbs() -> list[str]:
 
 def _backup_dbs(version: str) -> list[str]:
     """Copier de sauvegarde chaque .db dans le conteneur, ne garder que
-    les 3 sauvegardes les plus récentes par base."""
+    les 3 sauvegardes les plus récentes par base.
+
+    Une première sauvegarde pour cette version n'est jamais écrasée : c'est
+    l'état d'AVANT la mise à jour. Si la mise à jour est relancée après un
+    échec, la base a pu être modifiée ; la nouvelle copie porte un autre nom."""
     dbs = _find_dbs()
+    existing = set(_compose_exec("ls", "-1t", "/app/data").split())
     backups: list[str] = []
     for db in dbs:
         base = os.path.basename(db)  # ex: staff_delegation.db
         stamp = base + f".pre-{version}"
+        if stamp in existing:
+            stamp += time.strftime(".%Y%m%d-%H%M%S")
         backup_path = os.path.join(os.path.dirname(db), stamp)
         _compose_exec("cp", db, backup_path)
         backups.append(backup_path)
@@ -196,11 +206,11 @@ def _backup_dbs(version: str) -> list[str]:
         candidates = []
         for line in ls.strip().splitlines():
             name = line.strip()
-            if name.startswith(prefix):
+            if name.startswith(prefix) and name != f"{prefix}{version}":
                 candidates.append(os.path.join("/app/data", name))
-        if len(candidates) > 3:
-            for old in candidates[3:]:
-                _compose_exec("rm", "-f", old)
+        # la sauvegarde d'origine de cette version occupe une des 3 places
+        for old in candidates[2:]:
+            _compose_exec("rm", "-f", old)
     return backups
 
 
@@ -232,16 +242,11 @@ def _rsync(src: str, dst: str) -> None:
 def verify_version(version: str) -> None:
     """Vérifier que la version dans le conteneur correspond à la demande."""
     try:
-        raw = _compose_exec("cat", "/app/app/core/version.py")
-    except RuntimeError:
-        raise RuntimeError("version.py absent du conteneur")
-    m = re.search(r'VERSION\s*=\s*"([^"]+)"', raw)
-    if not m:
-        raise RuntimeError("VERSION non trouvée dans version.py")
-    if m.group(1) != version:
-        raise RuntimeError(
-            f"version du conteneur = {m.group(1)}, attendu {version}"
-        )
+        installed = _compose_exec("cat", "/app/VERSION").strip()
+    except RuntimeError as exc:
+        raise RuntimeError(f"/app/VERSION illisible dans le conteneur : {exc}") from exc
+    if installed != version:
+        raise RuntimeError(f"version du conteneur = {installed or '?'}, attendu {version}")
 
 
 # ── apply ───────────────────────────────────────────────────────────
@@ -289,7 +294,7 @@ def apply_update(version: str) -> str:
         log("rsync terminé")
 
         # 5. docker compose up -d --build
-        _compose_up("-d", "--build")
+        _compose_up("-d", "--build", version=version)
         log("docker compose up -d --build terminé")
 
         # 6. alembic upgrade head
@@ -359,7 +364,9 @@ def main() -> int:
                 log(f"ERREUR : {exc}")
 
         delete_request()
+        # `failed` : l'application ne redemande pas toute seule une version en échec.
         write_status(applied=version if result == "ok" else "", at=time.time(),
+                     failed="" if result == "ok" or DRY else version,
                      result=result, running="", running_at=0)
 
         return 0 if result == "ok" else 1

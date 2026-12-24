@@ -8,7 +8,7 @@ from pydantic import BaseModel
 
 from app.core.database import get_db
 from app.core.deps import get_current_user, require_access
-from app.models import User, TimeEntry
+from app.models import Organization, User, TimeEntry
 from app.models.time_entry import TimeEntry
 from sqlalchemy.sql import func
 
@@ -21,6 +21,13 @@ def _is_bureau(user: User) -> bool:
     return user.role.value == "admin" or (
         user.delegue_role is not None and user.delegue_role.value in BUREAU_ROLES
     )
+
+
+def monthly_credit_from_weekly(weekly: float | None, days_in_month: int) -> float | None:
+    """Crédit collectif d'un mois = crédit hebdomadaire L.415-5 × (jours / 7), arrondi à 0,5 h."""
+    if weekly is None:
+        return None
+    return round(weekly * days_in_month / 7 * 2) / 2
 
 
 class CreateTimeEntryRequest(BaseModel):
@@ -42,10 +49,20 @@ class TimeEntryResponse(BaseModel):
 
 
 class MonthlySummaryResponse(BaseModel):
+    """Résumé mensuel des heures de délégation (Art. L.415-5).
+
+    Le crédit légal est une enveloppe COLLECTIVE de la délégation, exprimée
+    par semaine (Organization.weekly_credit_hours) et non un forfait par
+    délégué. Le crédit du mois est donc ce crédit hebdomadaire × le nombre
+    de semaines du mois, comparé aux heures de toute la délégation.
+    credit_hours = None : délégués libérés (≥ 250 salariés), pas de crédit.
+    """
     month: str
-    total_hours: float
-    credit_hours: float
-    remaining: float
+    total_hours: float  # heures saisies par l'utilisateur ce mois
+    delegation_hours: float  # heures saisies par toute la délégation ce mois
+    weekly_credit_hours: float | None
+    credit_hours: float | None  # crédit collectif du mois (L.415-5)
+    remaining: float | None  # crédit collectif restant
 
 
 def _entry_to_response(e: TimeEntry) -> dict:
@@ -198,10 +215,20 @@ def monthly_summary(
         TimeEntry.date < end,
     ).with_entities(func.sum(TimeEntry.hours)).scalar() or 0.0
 
-    credit = current_user.monthly_credit_hours or 20.0
+    delegation_total = db.query(TimeEntry).join(User, TimeEntry.user_id == User.id).filter(
+        User.organization_id == current_user.organization_id,
+        TimeEntry.date >= start,
+        TimeEntry.date < end,
+    ).with_entities(func.sum(TimeEntry.hours)).scalar() or 0.0
+
+    org = db.get(Organization, current_user.organization_id)
+    weekly = org.weekly_credit_hours if org else None
+    credit = monthly_credit_from_weekly(weekly, (end - start).days)
     return {
         "month": month,
         "total_hours": round(total, 1),
+        "delegation_hours": round(delegation_total, 1),
+        "weekly_credit_hours": weekly,
         "credit_hours": credit,
-        "remaining": round(credit - total, 1),
+        "remaining": round(credit - delegation_total, 1) if credit is not None else None,
     }

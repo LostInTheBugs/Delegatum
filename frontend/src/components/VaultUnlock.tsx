@@ -201,7 +201,7 @@ export default function VaultUnlock() {
                     type="text"
                     value={recoveryKey}
                     onChange={(e) => setRecoveryKey(e.target.value.toUpperCase())}
-                    placeholder="XXXX-XXXX-XXXX-XXXX"
+                    placeholder="XXXX-XXXX-XXXX-XXXX-…"
                     required
                     autoFocus
                     disabled={deriving}

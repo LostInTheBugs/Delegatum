@@ -7,7 +7,7 @@ import { useT } from '../i18n/I18nContext'
 import { exportDirectionPDF, type DirectionPreview } from '../lib/pdfExport'
 import { saveBlob } from '../lib/download'
 import { encryptSection, sectionDigest, getSessionDEK } from '../lib/vault'
-import { generateReadCode, wrapDEKForSharing } from '../lib/shareLink'
+import { createSharePackage } from '../lib/shareLink'
 import {
   decryptSectionsForDisplay,
   prepareSectionsForSave,
@@ -358,22 +358,25 @@ export default function MinutesPage() {
 
   /**
    * Partage sécurisé du PV avec la direction : lien /p/<token> + code de
-   * lecture. Le code est généré ici (navigateur) et n'est JAMAIS envoyé au
-   * serveur — il est affiché une seule fois pour transmission par un canal
-   * séparé. La DEK reste en mémoire, jamais transmise.
+   * lecture. Le lien a sa propre clé et sa copie des sections partagées : la
+   * clé du coffre n'est pas partagée. Le code est généré ici et n'est JAMAIS
+   * envoyé au serveur — il est affiché une seule fois.
    */
   async function handleShareWithDirection() {
     if (!minute) return
-    const dek = getSessionDEK()
-    if (!dek) { setErr(t('vault.minutes_locked_preview')); return }
     setSharing(true); setErr(null)
     try {
-      const code = generateReadCode()
-      const { envelope } = await wrapDEKForSharing(dek, code)
+      // Version enregistrée, et non l'écran : c'est elle qui a été validée.
+      const mr = await fetch(`/api/minutes/${minute.id}`, { headers: h })
+      if (!mr.ok) throw new Error('Impossible de charger le PV')
+      const saved: MinuteData = await mr.json()
+      const dek = getSessionDEK()
+      if (!dek && needsUnlock(saved.sections)) throw new Error(t('vault.minutes_locked_preview'))
+      const { code, envelope, sections } = await createSharePackage(saved.sections, dek)
       const r = await fetch(`/api/minutes/${minute.id}/share-links`, {
         method: 'POST',
         headers: { ...h, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ envelope, expires_days: 14 }),
+        body: JSON.stringify({ envelope, sections, expires_days: 14 }),
       })
       const data = await r.json().catch(() => ({}))
       if (!r.ok) throw new Error(data.detail || 'Erreur')
@@ -507,8 +510,8 @@ export default function MinutesPage() {
                   {previewSections.length > 0 && minute?.status === 'valide' && isBureau && (
                     <>
                       <button onClick={handleShareWithDirection} className="btn"
-                        disabled={sharing || vault.status !== 'unlocked'}
-                        title={vault.status !== 'unlocked' ? t('vault.minutes_locked_preview') : undefined}
+                        disabled={sharing || vault.status === 'locked'}
+                        title={vault.status === 'locked' ? t('vault.minutes_locked_preview') : undefined}
                         style={{ flex: 1 }}>
                         {sharing ? <div className="spinner" /> : '📧 Partager avec la direction'}
                       </button>

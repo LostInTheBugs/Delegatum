@@ -21,6 +21,7 @@ export default function Login() {
   // MFA step
   const [mfaToken, setMfaToken] = useState<string | null>(null)
   const [totpCode, setTotpCode] = useState('')
+  const [useBackup, setUseBackup] = useState(false)
 
   const { setAuth } = useAuth()
   const { t, setLang } = useT()
@@ -74,7 +75,7 @@ export default function Login() {
       finally { setLoading(false) }
     } else {
       // Step 2: TOTP
-      if (totpCode.length < 6) { setError('Code TOTP invalide'); return }
+      if (totpCode.length < 6) { setError(t('login.mfa_invalid')); return }
       setLoading(true)
       try {
         const resp = await api.mfaLogin(mfaToken, totpCode)
@@ -126,11 +127,22 @@ export default function Login() {
             </>
           ) : (
             <div className="form-group">
-              <label htmlFor="totp">{t('login.mfa_code', "Code d'authentification (6 chiffres)")}</label>
-              <input id="totp" type="text" inputMode="numeric" autoComplete="one-time-code"
-                value={totpCode} onChange={e => setTotpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                required autoFocus maxLength={6}
-                style={{ fontFamily:'monospace', fontSize:'1.4rem', textAlign:'center', letterSpacing:'4px' }} />
+              <label htmlFor="totp">{useBackup ? t('login.mfa_backup_code') : t('login.mfa_code', "Code d'authentification (6 chiffres)")}</label>
+              {useBackup ? (
+                <input id="totp" key="backup" type="text" autoComplete="off" autoCapitalize="characters"
+                  value={totpCode} onChange={e => setTotpCode(e.target.value.toUpperCase())}
+                  required autoFocus maxLength={16} placeholder="XXXXX-XXXXX"
+                  style={{ fontFamily:'monospace', fontSize:'1.2rem', textAlign:'center', letterSpacing:'2px' }} />
+              ) : (
+                <input id="totp" key="totp" type="text" inputMode="numeric" autoComplete="one-time-code"
+                  value={totpCode} onChange={e => setTotpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  required autoFocus maxLength={6}
+                  style={{ fontFamily:'monospace', fontSize:'1.4rem', textAlign:'center', letterSpacing:'4px' }} />
+              )}
+              <button type="button" className="link" onClick={() => { setUseBackup(!useBackup); setTotpCode(''); setError(null) }}
+                style={{ background:'none', border:'none', cursor:'pointer', marginTop:10, padding:0, fontSize:'.85rem' }}>
+                {t(useBackup ? 'login.mfa_use_app' : 'login.mfa_use_backup')}
+              </button>
             </div>
           )}
 
@@ -144,7 +156,7 @@ export default function Login() {
 
         {mfaToken && (
           <p className="text-center mt-16">
-            <button onClick={() => { setMfaToken(null); setTotpCode(''); setError(null) }}
+            <button onClick={() => { setMfaToken(null); setTotpCode(''); setUseBackup(false); setError(null) }}
               className="link" style={{ background:'none', border:'none', cursor:'pointer' }}>
               {t('login.back', '← Retour')}
             </button>

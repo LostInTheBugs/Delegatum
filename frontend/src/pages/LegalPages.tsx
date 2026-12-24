@@ -201,8 +201,14 @@ export function SafetyRegisterPage() {
             <span>{t('register.integrity_events')} : <strong>{integrity.event_count}</strong></span>
             <span>{t('register.integrity_head')} : <code style={{ fontSize: '.72rem' }}>{integrity.head_hash ? integrity.head_hash.slice(0, 16) + '…' : '—'}</code></span>
             <span>{lastSeal
-              ? `${t('register.integrity_last_seal')} : ${lastSeal.sealed_at ? new Date(lastSeal.sealed_at).toLocaleDateString() : '—'} (${lastSeal.tsa_status})`
+              ? `${t('register.integrity_last_seal')} : ${lastSeal.sealed_at ? new Date(lastSeal.sealed_at).toLocaleDateString() : '—'}`
               : t('register.integrity_no_seal')}</span>
+            {lastSeal && (
+              <span title={t('register.tsa_help')}
+                style={{ color: lastSeal.tsa_check === 'mismatch' || lastSeal.tsa_check === 'invalid' ? 'var(--red)' : lastSeal.tsa_check === 'verified' ? 'var(--green)' : 'var(--gray-600)' }}>
+                {t('register.tsa_label')} : {t(`register.tsa_${lastSeal.tsa_check ?? 'none'}`)}
+              </span>
+            )}
             {isBureau && (
               <button className="btn" disabled={busy} onClick={sealNow}
                 style={{ fontSize: '.75rem', padding: '4px 10px', background: 'var(--blue)', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer' }}>

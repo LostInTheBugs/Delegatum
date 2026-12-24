@@ -60,3 +60,33 @@ jobs:
       - name: Build frontend
         working-directory: frontend
         run: npm run build
+
+  docker:
+    name: Docker (build, démarrage, migrations)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SD_SECRET_KEY: cle-de-test-ci-0123456789abcdef0123456789abcdef
+      SD_UPDATE_LOOP: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Construire et démarrer comme en production
+        run: |
+          docker network create traefik-public
+          docker compose up -d --build --wait --wait-timeout 180
+      - name: Appliquer les migrations
+        run: docker compose exec -T backend alembic upgrade head
+      - name: Vérifier l'image et la chaîne nginx → backend
+        run: |
+          set -eu
+          test "$(docker compose exec -T backend cat /app/VERSION)" = "$(cat VERSION)"
+          docker compose exec -T backend sh -c 'test ! -e tests && test ! -e .env && test -f scripts/reset_mfa.py'
+          docker compose exec -T frontend wget -q -O - http://127.0.0.1/ | grep -q Delegatum
+          docker compose exec -T frontend wget -q -O - http://127.0.0.1/api/auth/captcha | grep -q challenge_id
+          # Sans nginx, le backend refuse
+          if docker compose exec -T frontend wget -q -O - http://backend:8005/api/instance; then
+            echo "::error::accès direct au backend accepté"; exit 1
+          fi
+      - name: Journaux
+        if: failure()
+        run: docker compose ps -a && docker compose logs --no-color
