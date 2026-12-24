@@ -129,7 +129,7 @@ def get_current_user(
     # MFA obligatoire pour les comptes privilégiés (SEC-03)
     from app.core.mfa_policy import MFA_SETUP_DETAIL, mfa_setup_required, path_allowed_without_mfa
 
-    if mfa_setup_required(user) and not path_allowed_without_mfa(request.url.path):
+    if mfa_setup_required(user) and not path_allowed_without_mfa(request.scope["path"]):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=MFA_SETUP_DETAIL,

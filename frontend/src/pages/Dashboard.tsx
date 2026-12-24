@@ -136,7 +136,10 @@ export default function Dashboard() {
       setCodeCopied(false)
 
       // Step 2: If vault is active, attach the vault envelope using the code
-      if (status === 'unlocked') {
+      // (élus et délégués désignés seulement : le serveur refuse les autres)
+      const vaultEligible = inviteType === 'delegation' && (inviteForm.delegue_status !== 'employe'
+        || inviteForm.is_delegue_securite_sante || inviteForm.is_delegue_egalite)
+      if (status === 'unlocked' && vaultEligible) {
         const dek = getSessionDEK()
         if (dek) {
           const normalized = result.code // raw code from server, no dashes/spaces

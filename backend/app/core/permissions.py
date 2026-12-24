@@ -49,6 +49,18 @@ def _internal_write_modules() -> dict[str, str]:
     return {m: AccessLevel.write.value for m in _INTERNAL_WRITE_MODULES}
 
 
+# Salarié non élu (invité en masse) : consulter les informations de la
+# délégation, sans accès aux réunions, PV, heures, registre ni consultations.
+EMPLOYEE_READ_MODULES = {"notices", "contact", "legal", "compliance", "members"}
+
+
+def _employee_defaults() -> dict[str, str]:
+    return {
+        m: (AccessLevel.read if m in EMPLOYEE_READ_MODULES else AccessLevel.none).value
+        for m in _INTERNAL_WRITE_MODULES
+    }
+
+
 def _exterior_defaults() -> dict[str, dict[str, str]]:
     """Permissions pour les rôles extérieurs (inchangées)."""
     return {
@@ -79,21 +91,22 @@ def _exterior_defaults() -> dict[str, dict[str, str]]:
 def default_permissions(instance_profile: str = "dp") -> dict[str, dict[str, str]]:
     """Retourne la matrice de permissions selon le profil d'instance.
 
-    En `dp` : write partout pour les rôles internes (comportement actuel).
+    En `dp` : write partout pour les élus et désignés.
     En profil délégué : les rôles internes n'ont que `read` (+ `members`),
     `dss`/`deg` conservent `write` dans leur domaine respectif.
+    Dans tous les profils, un salarié non élu n'a que EMPLOYEE_READ_MODULES.
     """
     parsed = {p.strip() for p in instance_profile.split(",")} if instance_profile else {"dp"}
 
     if instance_profile == "dp":
-        # Comportement classique : write partout pour les internes
+        # write partout, sauf pour les salariés non élus
         return {
             "delegue": _internal_write_modules(),
             "bureau": _internal_write_modules(),
             "president": _internal_write_modules(),
             "dss": _internal_write_modules(),
             "deg": _internal_write_modules(),
-            "salarie": _internal_write_modules(),
+            "salarie": _employee_defaults(),
             **_exterior_defaults(),
         }
 
@@ -103,7 +116,7 @@ def default_permissions(instance_profile: str = "dp") -> dict[str, dict[str, str
         "delegue": internal_read.copy(),
         "bureau": internal_read.copy(),
         "president": internal_read.copy(),
-        "salarie": internal_read.copy(),
+        "salarie": _employee_defaults(),
     }
 
     # DSS : write si sst dans le profil
@@ -147,15 +160,29 @@ def is_access_expired(user) -> bool:
     return expires <= now
 
 
+def vault_eligible(person) -> bool:
+    """Un membre ou une invitation peut-il recevoir la clé du coffre des PV ?
+
+    Élus et délégués désignés seulement : ni salarié non élu, ni compte extérieur.
+    """
+    return person.account_type == AccountType.delegation and (
+        person.delegue_status != "employe"
+        or bool(person.is_delegue_securite_sante)
+        or bool(person.is_delegue_egalite)
+    )
+
+
 # ── Clés de rôle ───────────────────────────────────────────────────
 
 def role_keys(user) -> set[str]:
     """Retourne l'ensemble des clés de rôle d'un utilisateur.
 
     Règles :
-    - Comptes `delegation` : `delegue` (toujours), `bureau` si président/
-      vice-président/secrétaire, `president` si président, `dss` si DSS,
-      `deg` si DE, `salarie` si employé.
+    - Comptes `delegation` : `salarie` si non élu (employé), sinon `delegue` ;
+      plus `bureau` si président/vice-président/secrétaire, `president` si
+      président, `dss` si DSS, `deg` si DE.
+    - Le niveau effectif est le plus élevé des clés : un salarié non élu ne
+      doit donc jamais recevoir aussi `delegue`.
     - Comptes extérieurs : uniquement leur `account_type`.
     - `admin` en plus si `role == admin`.
     """
@@ -163,7 +190,7 @@ def role_keys(user) -> set[str]:
     role = getattr(user, "role", None)
 
     if user.account_type == AccountType.delegation:
-        keys.add("delegue")
+        keys.add("salarie" if getattr(user, "delegue_status", None) == "employe" else "delegue")
         # Bureau
         delegue_role = getattr(user, "delegue_role", None)
         if delegue_role in ("president", "vice_president", "secretaire"):
@@ -177,9 +204,6 @@ def role_keys(user) -> set[str]:
         # DE
         if getattr(user, "is_delegue_egalite", False):
             keys.add("deg")
-        # Salarié (employé)
-        if getattr(user, "delegue_status", None) == "employe":
-            keys.add("salarie")
     else:
         # Comptes extérieurs : leur account_type est la clé
         keys.add(user.account_type.value)

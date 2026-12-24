@@ -31,6 +31,11 @@ Kopéiert `.env.example` op `.env` an passt d'Variabelen un:
 | `SD_INSTANCE_ADMIN_EMAILS` | Komma-getrennt Lëscht vun E-Mail-Adressen, déi als Instanzadministratoren autoriséiert sinn (kuckt Updates); eidel loosse fir Single-Organisation Admin-Fallback | — |
 | `SD_UPDATE_NO_BUILD` | `1` op klenge Serveren, fir de Bau vu Docker-Images ze verweigeren — deployed virbereetete Images | `0` (Build erlaabt) |
 | `SD_UPDATE_LOOP` | `0` fir den Hannergrond-Check-Lëss ze deaktivéieren (den 🔎-Check am Admin-Panel funktionnéiert weider) | `1` (Lëss aktiv) |
+| `SD_BASE_URL` | Ëffentlech URL vun der Instanz, fir d'Linken an den E-Mailen | — |
+| `SD_REQUIRE_PRIVILEGED_MFA` | MFA obligatoresch fir Administrateuren an de Bureau | `1` |
+| `SD_MFA_EXEMPT_ORGS` | Organisatiounen ouni MFA-Flicht (Slugs, nëmme fir d'ëffentlech Demo) | — |
+
+> 🆘 **MFA-Telefon verluer**: ee vun den 10 Backup-Coden aus der Aktivéierung benotzen oder en Administrateur froen, d'MFA zréckzesetzen. Als lescht Méiglechkeet, um Server: `docker compose exec backend python scripts/reset_mfa.py <email>`.
 
 De Port kann iwwer d'Ëmgebungsvariabel `SD_PORT` an alle Kontexter (Docker, lokal Entwécklung) iwwerschriwwe ginn. All Konfiguratiounsdateien referenzéieren Standardméisseg Port 8005.
 

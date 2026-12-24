@@ -226,9 +226,10 @@ export const RECOVERY_KEY_PARAMS = {
   hash: "SHA-256",
 } as const;
 
-/** Format lisible d'une clé de récupération : XXXX-XXXX-XXXX-XXXX (hex). */
+/** Format lisible d'une clé de récupération : 8 groupes de 4 (hex, 128 bits).
+ *  Les clés créées avant 2026.12.003 n'ont que 4 groupes et restent valables. */
 export function formatRecoveryKey(key: string): string {
-  const hex = key.replace(/[^0-9a-fA-F]/g, "").toUpperCase().slice(0, 16);
+  const hex = key.replace(/[^0-9a-fA-F]/g, "").toUpperCase().slice(0, 32);
   return hex.replace(/(.{4})(?=.)/g, "$1-");
 }
 

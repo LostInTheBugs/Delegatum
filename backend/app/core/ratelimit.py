@@ -4,9 +4,10 @@ Suffisant pour un worker unique (uvicorn par défaut). Le store est
 volatile : un redémarrage du conteneur remet les compteurs à zéro.
 
 Les clés sont typées par préfixe (login:, mfa:, join:, org:) + IP
-client (X-Forwarded-For derrière Traefik/nginx).
+client (posée par nginx), ou + compte visé (login-account:).
 """
 
+import ipaddress
 import time
 from collections import defaultdict
 
@@ -19,6 +20,24 @@ _sweep_counter = 0
 def reset_rate_limits() -> None:
     """Vide le store (utilisé par les tests)."""
     _windows.clear()
+
+
+def is_rate_limited(key: str, max_attempts: int, window_seconds: int = 900) -> bool:
+    """Vrai si le seuil est atteint, sans compter de tentative."""
+    now = time.time()
+    return sum(1 for t in _windows.get(key, ()) if now - t < window_seconds) >= max_attempts
+
+
+def refund_attempt(key: str) -> None:
+    """Annule la dernière tentative comptée : une connexion réussie ne doit pas
+    consommer le quota de collègues qui partagent la même adresse (bureau)."""
+    if _windows.get(key):
+        _windows[key].pop()
+
+
+def clear_rate_limit(key: str) -> None:
+    """Remet un compteur à zéro (ex. connexion réussie)."""
+    _windows.pop(key, None)
 
 
 def check_rate_limit(key: str, max_attempts: int, window_seconds: int = 900) -> None:
@@ -43,26 +62,32 @@ def check_rate_limit(key: str, max_attempts: int, window_seconds: int = 900) -> 
             del _windows[k]
 
 
+def _parse_ip(value: str | None):
+    try:
+        return ipaddress.ip_address((value or "").strip())
+    except ValueError:
+        return None
+
+
 def client_ip(request: Request) -> str:
-    """IP du client derrière les proxies de confiance.
+    """IP du client, pour compter les tentatives.
 
-    Chaîne : Client -> Cloudflare -> Traefik -> nginx -> backend.
+    En déploiement, nginx calcule l'adresse et l'écrit dans
+    `X-Real-Client-IP` (voir frontend/nginx.conf). L'en-tête n'est cru que
+    s'il vient d'un pair local ou privé (nginx, réseau Docker) et contient
+    une adresse valide ; sinon on prend l'adresse de la connexion.
 
-    1. X-Real-Client-IP : copié par nginx depuis CF-Connecting-IP
-       (Cloudflare edge). Supprimé après copie pour éviter le spoofing
-       par un attaquant accédant à l'origine directement.
-    2. X-Forwarded-For : première valeur (gauche) = IP du premier proxy
-       de confiance (Traefik), puis les proxies suivants.
-    3. request.client.host : connexion directe (pas de proxy).
+    IPv6 : un abonné dispose d'un /64 entier, on compte donc par /64.
     """
-    # Priorité : CF-Connecting-IP (via nginx X-Real-Client-IP)
-    real_client = request.headers.get("x-real-client-ip")
-    if real_client:
-        return real_client.strip()
-    # Fallback : X-Forwarded-For, première valeur
-    fwd = request.headers.get("x-forwarded-for")
-    if fwd:
-        return fwd.split(",")[0].strip()
-    if request.client:
-        return request.client.host
-    return "unknown"
+    host = request.client.host if request.client else None
+    peer = _parse_ip(host)
+    ip = peer
+    if peer is None or peer.is_private or peer.is_loopback:
+        ip = _parse_ip(request.headers.get("x-real-client-ip")) or peer
+    if ip is None:
+        return host or "unknown"
+    if ip.version == 6:
+        if ip.ipv4_mapped:
+            return str(ip.ipv4_mapped)
+        return str(ipaddress.ip_network((ip, 64), strict=False))
+    return str(ip)

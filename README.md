@@ -8,7 +8,7 @@ Management tool for **staff delegations** in Luxembourg, inspired by the Labour 
 
 🌍 Français : [README.fr.md](README.fr.md) · Deutsch : [README.de.md](README.de.md) · Lëtzebuergesch : [README.lb.md](README.lb.md)
 
-Current version: **2026.12.002** — [See GitHub releases](https://github.com/LostInTheBugs/Delegatum/releases)
+Current version: **2026.12.003** — [See GitHub releases](https://github.com/LostInTheBugs/Delegatum/releases)
 
 ## Features
 
@@ -16,7 +16,7 @@ Current version: **2026.12.002** — [See GitHub releases](https://github.com/Lo
 - 👥 **Organisation chart**: board (president, vice-president, secretary) + members + deputies + special designations
 - 📅 **Meetings**: calendar, invitations, agenda items, management invitation (J+5 minimum), stats 6 meetings/year including 3 with management, **one-click agenda templates** with the mandatory/recommended legal points (ordinary, with management, health & safety L.414-14, equality L.414-15 — each point flagged 🔴/⚪ and carrying its article reference)
 - ⏱️ **My hours**: mandate hours tracking with legal weekly credit (Art. L.415-5), **CSV export** (own hours or whole delegation for the board)
-- 🔐 **Authentication**: JWT, math CAPTCHA, TOTP MFA (mandatory for admins and the board), multi-language (FR/EN/DE/PT/**LB 🇱🇺**)
+- 🔐 **Authentication**: JWT, math CAPTCHA, TOTP MFA with backup codes (mandatory for admins and the board), multi-language (FR/EN/DE/PT/**LB 🇱🇺**)
 - 📝 **Minutes (PV)**: sectioned minutes (internal / shared-with-management), draft & validated statuses, direction preview, **archive library with search**
 - 🔐 **Vault (coffre)**: client-side AES-256-GCM encryption, Argon2id-wrapped DEK, auto-lock on inactivity — plaintext never leaves the browser, **recovery key** (one-time display, unlocks + resets password without data loss)
 - 👁️ **Direction preview + PDF**: management-only projection of shared sections, decrypted in-browser, PDF export
@@ -116,6 +116,10 @@ Copy `.env.example` to `.env` and adjust the variables:
 | `SD_INSTANCE_ADMIN_EMAILS` | Comma-separated list of email addresses authorised as instance administrators (see Updates below); leave empty for single-org admin fallback | — |
 | `SD_UPDATE_NO_BUILD` | `1` on small servers to refuse building images on the host — deploy images built elsewhere | `0` (build allowed) |
 | `SD_UPDATE_LOOP` | `0` to disable the background update-check loop (the admin panel's 🔎 Check still works) | `1` (loop active) |
+| `SD_BASE_URL` | Public URL of the instance, used in the links sent by email | — |
+| `SD_REQUIRE_PRIVILEGED_MFA` | TOTP mandatory for administrators and the board | `1` |
+| `SD_MFA_EXEMPT_ORGS` | Comma-separated organisation slugs exempt from mandatory TOTP (public demo only) | — |
+| `SD_TSA_CAFILE` | CA bundle used to verify RFC 3161 timestamps | certifi |
 
 The port can be overridden via the `SD_PORT` environment variable in all contexts (Docker, local development). All configuration files reference port 8005 by default.
 
@@ -137,7 +141,8 @@ In a delegate-only profile (`sst`, `egalite`, or `sst,egalite`), the following m
 - 🔒 **Passwords**: bcrypt directly (no unmaintained passlib), passwords over 72 bytes rejected explicitly (no silent bcrypt truncation), Argon2id for invitation codes.
 - 🔑 **JWT signing key guard**: startup is refused when `SD_SECRET_KEY` is missing, shorter than 32 characters, or equal to a known example value — a deployment forgetting its `.env` cannot silently run with forgeable tokens.
 - 🔒 **AES encryption key validation** (2026.11.011): `_aes_key()` no longer falls back to a null key; raises `RuntimeError` if `SD_SECRET_KEY` is absent. Accepts hex ≥ 64 chars (decodes first 64 bytes); short hex or non-hex falls through to SHA-256 hash guaranteeing exactly 32 bytes. Prevents silent encryption with zeroed keys.
-- 🌐 **Chaîne proxy IP & Cloudflare** (2026.11.012) : Traefik supprime `CF-Connecting-IP` fourni par le client (middleware `sd-strip-cf`). Seul Cloudflare l'ajoute légitimement, empêchant le spoofing via un accès direct à l'origin. nginx extrait `CF-Connecting-IP` (de Cloudflare), le copie dans `X-Real-Client-IP`, puis supprime `CF-Connecting-IP` pour éviter le spoofing. `XFF` est en append (`$http_x_forwarded_for, $remote_addr`). Le backend `client_ip()` lit d'abord `X-Real-Client-IP`, en fallback `XFF[0]` (première valeur).
+- 🌐 **Client IP & Cloudflare**: nginx alone decides the client address. It trusts `X-Forwarded-For` only from private-network proxies (Traefik) and `CF-Connecting-IP` only when the connection comes from a Cloudflare range, then sets `X-Real-Client-IP`, overwriting any value sent by the client. In production the backend refuses requests that did not go through nginx.
+- 🆘 **MFA recovery**: 10 single-use backup codes are issued when MFA is enabled; users can move to a new phone themselves, and an administrator can reset a member's MFA. Last resort, on the server: `docker compose exec backend python scripts/reset_mfa.py <email>`.
 
 ## Access rights (RBAC)
 

@@ -29,6 +29,11 @@ Outil de gestion pour les **délégations du personnel** au Luxembourg (Code du 
 | `SD_INSTANCE_ADMIN_EMAILS` | Adresses e-mail des administrateurs d'instance (voir Mises à jour) ; vide = fallback admin mono-organisation | — |
 | `SD_UPDATE_NO_BUILD` | `1` sur les petits serveurs pour refuser la reconstruction des images Docker | `0` |
 | `SD_UPDATE_LOOP` | `0` pour désactiver la boucle de vérification en arrière-plan (le bouton 🔎 Vérifier fonctionne toujours) | `1` |
+| `SD_BASE_URL` | URL publique de l'instance, utilisée dans les liens envoyés par e-mail | — |
+| `SD_REQUIRE_PRIVILEGED_MFA` | MFA obligatoire pour les administrateurs et le bureau | `1` |
+| `SD_MFA_EXEMPT_ORGS` | Organisations exemptées du MFA obligatoire (slugs, démo publique uniquement) | — |
+
+> 🆘 **Téléphone MFA perdu** : utiliser un des 10 codes de secours remis à l'activation, ou demander à un administrateur de réinitialiser le MFA. En dernier recours, sur le serveur : `docker compose exec backend python scripts/reset_mfa.py <email>`.
 
 ## Profil d'instance
 

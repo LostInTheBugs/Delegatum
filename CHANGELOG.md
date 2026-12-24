@@ -2,6 +2,45 @@
 
 All notable changes to this project are documented in this file.
 
+## [2026.12.003] — 2026-12-24
+
+Corrections issues de la revue complète de décembre 2026. ⚠️ Ne pas installer les versions 2026.11.015 à 2026.12.002 avec Docker : leur image ne démarre pas correctement. Passer directement à celle-ci.
+
+### ⚠️ À savoir avant la mise à jour
+- **Liens de partage** : les anciens liens de PV sont fermés. Partager de nouveau les PV encore utiles.
+- **Salariés** : le rôle « salarié » n'ouvre plus les réunions ni les PV. Les droits personnalisés de ce rôle sont remis aux nouvelles valeurs par défaut.
+- **Membres sans accès au coffre** : une personne qui a rejoint la délégation sans recevoir la clé l'obtient par « Donner le coffre » (Paramètres de l'organisation).
+- **Clé de récupération** : une clé créée par un membre du bureau autre que le créateur du coffre doit être générée de nouveau.
+- **Démo publique** : ajouter `SD_MFA_EXEMPT_ORGS=demo` au `.env`, sinon les comptes du bureau de la démo devront activer le MFA.
+- **Mise à jour depuis le panneau** : lancée par une version antérieure, elle peut afficher « échec » alors que la nouvelle version est installée. Vérifier le numéro en bas de page.
+
+### ✨ Ajouts
+- **Codes de secours MFA** — 10 codes à usage unique sont remis à l'activation du MFA et remplacent le code du téléphone à la connexion. Ils se régénèrent dans Paramètres du compte.
+- **Changement de téléphone** — un compte peut réinitialiser son MFA lui-même (mot de passe + code). Un administrateur peut réinitialiser celui d'un membre. En dernier recours, sur le serveur : `docker compose exec backend python scripts/reset_mfa.py <email>`.
+- **Donner le coffre** — un membre du bureau ayant ouvert le coffre peut en transmettre l'accès à un délégué qui ne l'a pas.
+
+### 🔒 Sécurité
+- **Partage de PV** — chaque lien a sa propre clé et ne contient que les sections partagées, figées au moment du partage. Un PV remis en brouillon ferme ses liens.
+- **Droits** — les salariés n'ont plus que l'affichage, le contact, les informations légales, la conformité et la liste des délégués. Un PV validé n'est modifiable que par son auteur, le bureau ou un administrateur. Le dernier administrateur ne peut plus être rétrogradé.
+- **Adresse IP du client** — déterminée par nginx seul, à partir de proxys reconnus. Les limites de tentatives s'appliquent de nouveau par personne, avec une limite supplémentaire par compte.
+- **Contrôle d'accès** — le MFA obligatoire et l'accès direct au backend sont vérifiés sur le chemin réel de la requête.
+
+### 🛠 Correctifs
+- **Image Docker** — le backend embarque de nouveau les migrations, les scripts et la version ; les fichiers locaux et les tests en sont exclus.
+- **Migrations** — une base neuve est marquée à jour à sa création, et `alembic upgrade head` reconnaît une base créée par l'application sans historique. Les deux cas échouaient.
+- **Application de bureau** — elle n'est plus bloquée par des erreurs 403.
+- **Coffre** — la clé de récupération fonctionne, et un nouveau membre reçoit bien l'accès au coffre en rejoignant la délégation.
+- **Lecture d'un PV partagé** — le champ acceptait 8 caractères pour un code de 12.
+- **Réunions** — une réunion qui a un PV ne peut plus être supprimée. Les PV déjà orphelins sont rattachés à une réunion de remplacement.
+- **Mise à jour** — la première sauvegarde d'une version n'est plus écrasée, un échec est signalé et n'est plus relancé en boucle.
+
+### 🧪 Tests
+- Nouveau contrôle CI : construction des images Docker, démarrage, migrations et chaîne nginx → backend.
+- Le test du rapport annuel ne dépend plus de la date du jour.
+
+### 📝 Documentation
+- README, THREAT-MODEL et `.env.example` : codes de secours, réinitialisation du MFA, chaîne de proxys, variables manquantes.
+
 ## [2026.12.002] — 2026-12-10
 
 Suite de l'audit externe de décembre 2026.

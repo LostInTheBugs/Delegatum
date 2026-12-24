@@ -10,7 +10,8 @@ from sqlalchemy import or_
 
 from app.core.database import get_db
 from app.core.deps import get_current_user, require_access
-from app.core.permissions import role_keys
+from app.core.mfa_backup import reset_mfa
+from app.core.permissions import effective_level, role_keys, vault_eligible
 from app.core.security import (
     hash_password, create_access_token,
     generate_invitation_code, hash_invitation_code, hash_invitation_code_batch,
@@ -64,6 +65,14 @@ def _invitation_to_response(inv: Invitation) -> dict:
         "account_type": inv.account_type.value if inv.account_type else "delegation",
         "access_expires_at": inv.access_expires_at.isoformat() if inv.access_expires_at else None,
     }
+
+
+def _active_admin_count(db: Session, org_id: int) -> int:
+    return db.query(User).filter(
+        User.organization_id == org_id,
+        User.role == UserRole.admin,
+        User.is_active == True,  # noqa: E712
+    ).count()
 
 
 EXTERIOR_ACCOUNT_TYPES = frozenset({"salarie_designe", "rh", "itm", "police"})
@@ -555,12 +564,7 @@ def remove_member(
 
     # Garde défensive : ne jamais laisser l'org sans administrateur
     if target.role == UserRole.admin:
-        admin_count = db.query(User).filter(
-            User.organization_id == current_user.organization_id,
-            User.role == UserRole.admin,
-            User.is_active == True,  # noqa: E712
-        ).count()
-        if admin_count <= 1:
+        if _active_admin_count(db, current_user.organization_id) <= 1:
             raise HTTPException(status_code=400, detail="Impossible de retirer le dernier administrateur de l'organisation")
 
     target.is_active = False
@@ -690,15 +694,21 @@ def update_organization(
 
 
 @router.get("/dashboard", response_model=DashboardResponse)
-def get_dashboard(current_user: User = Depends(get_current_user)):
+def get_dashboard(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    from app.core.modules import ALL_MODULES, enabled_modules_of
     from app.core.mfa_policy import mfa_setup_required
 
     user = UserResponse.model_validate(current_user)
     user.mfa_setup_required = mfa_setup_required(current_user)
-    return DashboardResponse(
-        user=user,
-        organization=OrganizationResponse.model_validate(current_user.organization),
-    )
+    organization = OrganizationResponse.model_validate(current_user.organization)
+    # L'interface n'affiche que les modules listés ici : on retire ceux que
+    # cette personne ne peut pas ouvrir. Liste vide = « tous » côté interface,
+    # d'où la valeur "none" quand rien n'est accessible.
+    active = enabled_modules_of(current_user.organization.enabled_modules)
+    organization.enabled_modules = [
+        m for m in ALL_MODULES if m in active and effective_level(current_user, m, db) != "none"
+    ] or ["none"]
+    return DashboardResponse(user=user, organization=organization)
 
 
 # ── Modules activables / désactivables (personnalisation) ────────────
@@ -854,6 +864,10 @@ def list_members(
         .filter(User.organization_id == current_user.organization_id, User.is_active == True)
         .all()
     )
+    if role_keys(current_user) == {"salarie"}:
+        # Un salarié non élu voit ses délégués, pas la liste des autres salariés.
+        members = [m for m in members if m.id == current_user.id or (
+            m.account_type == AccountType.delegation and role_keys(m) != {"salarie"})]
     return [UserResponse.model_validate(m) for m in members]
 
 
@@ -872,9 +886,41 @@ def change_member_role(
     target = db.query(User).filter(User.id == user_id, User.organization_id == current_user.organization_id).first()
     if not target:
         raise HTTPException(status_code=404)
+    if new_role == "admin" and target.account_type != AccountType.delegation:
+        raise HTTPException(status_code=400, detail="Un compte extérieur ne peut pas être administrateur")
+    if new_role == "member" and target.role == UserRole.admin and target.is_active \
+            and _active_admin_count(db, current_user.organization_id) <= 1:
+        raise HTTPException(status_code=400, detail="Impossible de retirer le dernier administrateur de l'organisation")
     target.role = new_role
     db.commit()
     return UserResponse.model_validate(target)
+
+
+@router.post("/organization/members/{user_id}/mfa-reset", dependencies=[Depends(require_access("members"))])
+def reset_member_mfa(
+    user_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Retirer le MFA d'un membre qui a perdu son téléphone (admin).
+
+    Le mot de passe ne change pas ; ses sessions sont fermées. Un membre du
+    bureau ou un administrateur devra réactiver le MFA à sa connexion.
+    """
+    if current_user.role != UserRole.admin:
+        raise HTTPException(status_code=403, detail="Réservé aux administrateurs")
+    target = db.query(User).filter(
+        User.id == user_id, User.organization_id == current_user.organization_id,
+    ).first()
+    if target is None:
+        raise HTTPException(status_code=404, detail="Membre introuvable")
+    if target.id == current_user.id:
+        raise HTTPException(status_code=400, detail="Pour votre propre compte, passez par Paramètres du compte")
+    if not target.totp_enabled:
+        raise HTTPException(status_code=400, detail="Le MFA n'est pas activé sur ce compte")
+    reset_mfa(target, db)
+    db.commit()
+    return {"id": target.id, "mfa_reset": True}
 
 
 @router.put("/organization/members/{user_id}/delegue-role", dependencies=[Depends(require_access("members"))])
@@ -985,6 +1031,8 @@ def _validate_vault_envelope(env: dict) -> dict:
 
 def _store_invitation_vault_envelope(db, envelope: dict, invitation, current_user) -> None:
     """Validate and store a vault invitation envelope."""
+    if not vault_eligible(invitation):
+        raise HTTPException(status_code=400, detail="Le coffre est réservé aux membres de la délégation")
     org = db.query(Organization).filter(Organization.id == current_user.organization_id).first()
     if not org or not org.pv_vault_enabled:
         raise HTTPException(status_code=400, detail="Le coffre n'est pas activé pour cette organisation")

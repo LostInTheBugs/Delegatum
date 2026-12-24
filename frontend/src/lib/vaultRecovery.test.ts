@@ -5,15 +5,15 @@ import {
 } from './vault'
 
 describe('recovery key', () => {
-  it('formats a recovery key as XXXX-XXXX-XXXX-XXXX', () => {
+  it('formats a recovery key as 8 groups of 4 hex characters (128 bits)', () => {
     const k = generateRecoveryKey()
-    expect(k).toMatch(/^[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/)
+    expect(k).toMatch(/^([0-9A-F]{4}-){7}[0-9A-F]{4}$/)
   })
 
   it('normalizes messy input (lowercase, spaces, dashes)', () => {
     expect(formatRecoveryKey('a1b2-c3d4 e5f6 a7b8')).toBe('A1B2-C3D4-E5F6-A7B8')
     expect(formatRecoveryKey('a1b2c3d4e5f6a7b8')).toBe('A1B2-C3D4-E5F6-A7B8')
-    expect(formatRecoveryKey('a1b2-c3d4-e5f6-a7b8-extra')).toBe('A1B2-C3D4-E5F6-A7B8')
+    expect(formatRecoveryKey('0123456789abcdef'.repeat(3))).toBe('0123-4567-89AB-CDEF-0123-4567-89AB-CDEF')
   })
 
   it('wrap → unwrap roundtrip recovers the DEK', async () => {
@@ -25,6 +25,13 @@ describe('recovery key', () => {
     expect(env.nonce.length).toBe(12)
 
     const recovered = await unwrapDEKWithRecoveryKey(env.wrapped, key, env.salt, env.params, env.nonce)
+    expect(recovered).toEqual(dek)
+  })
+
+  it('still accepts a 16-character key created before 2026.12.003', async () => {
+    const dek = generateDEK()
+    const env = await wrapDEKWithRecoveryKey(dek, 'A1B2-C3D4-E5F6-A7B8')
+    const recovered = await unwrapDEKWithRecoveryKey(env.wrapped, 'a1b2c3d4e5f6a7b8', env.salt, env.params, env.nonce)
     expect(recovered).toEqual(dek)
   })
 

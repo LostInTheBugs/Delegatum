@@ -1,6 +1,8 @@
 from logging.config import fileConfig
 
-from sqlalchemy import engine_from_config
+from alembic.runtime.migration import MigrationContext
+from alembic.script import ScriptDirectory
+from sqlalchemy import engine_from_config, inspect
 from sqlalchemy import pool
 
 from alembic import context
@@ -46,12 +48,46 @@ def run_migrations_offline() -> None:
         context.run_migrations()
 
 
+# Révision à partir de laquelle toutes les migrations sont idempotentes.
+_FIRST_IDEMPOTENT = "20261125_0001_encrypt_smtp_password"
+
+
+def _adopt_unversioned_database(connection) -> None:
+    """Base créée par l'application (create_all) et jamais passée par Alembic.
+
+    Toutes les installations antérieures à 2026.12.003 sont dans ce cas si
+    elles n'ont jamais été migrées. Leur schéma est complet : on part de la
+    première révision idempotente au lieu de recréer les tables."""
+    command = getattr(getattr(config, "cmd_opts", None), "cmd", None)
+    if not command or command[0].__name__ != "upgrade":
+        return
+    migration = MigrationContext.configure(connection)
+    inspector = inspect(connection)
+    if migration.get_current_heads() or "organizations" not in inspector.get_table_names():
+        return
+    columns = {c["name"] for c in inspector.get_columns("email_configs")} \
+        if "email_configs" in inspector.get_table_names() else set()
+    if "_smtp_password" not in columns:
+        raise RuntimeError(
+            "Base sans historique de migrations, créée par une version trop ancienne pour être "
+            "reconnue automatiquement. Voir la section Upgrade du README."
+        )
+    print(f"[alembic] base sans historique : reprise à partir de {_FIRST_IDEMPOTENT}")
+    migration.stamp(ScriptDirectory.from_config(config), _FIRST_IDEMPOTENT)
+    connection.commit()
+
+
 def run_migrations_online() -> None:
     connectable = engine_from_config(
         config.get_section(config.config_ini_section, {}),
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
     )
+
+    # Connexion à part : une transaction déjà ouverte empêcherait Alembic de
+    # valider les siennes.
+    with connectable.connect() as connection:
+        _adopt_unversioned_database(connection)
 
     with connectable.connect() as connection:
         context.configure(

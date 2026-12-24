@@ -11,14 +11,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY app .
+# app/, alembic/, alembic.ini, scripts/ et email_sender.py (tests, base et .env
+# exclus par .dockerignore). « COPY app . » mettait le CONTENU de app/ dans
+# /app : le module « app » était introuvable et le conteneur ne démarrait pas.
+COPY . .
 
 # Inject VERSION from build arg (docker-compose passes it)
-ARG VERSION=2026.11.010
+ARG VERSION=0.0.0
 RUN echo "$VERSION" > /app/VERSION
 
-# Generate a proper secret key at build time (override via SD_SECRET_KEY env var)
-RUN python -c "import secrets; print(f'SECRET_KEY={secrets.token_hex(32)}')" > /app/.env
+# SD_SECRET_KEY est obligatoire à l'exécution : aucune clé n'est inscrite dans l'image.
 
 EXPOSE 8005
 

@@ -1,0 +1,17 @@
+# Ce qui n'a rien à faire dans l'image du backend
+.env
+.env.*
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.db.pre-*
+data/
+emails/
+tests/
+.pytest_cache/
+**/__pycache__/
+**/*.py[cod]
+.venv/
+Dockerfile
+.dockerignore

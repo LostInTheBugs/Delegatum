@@ -351,3 +351,48 @@ class TestNoComposeFlagF:
             assert '"-f"' not in src and "'-f'" not in src, (
                 f"{func_name} contient '-f' dans la liste de commande"
             )
+
+
+# ── version, sauvegarde d'origine, échecs ────────────────────────────
+
+class TestVerifyVersion:
+    def test_reads_version_file(self) -> None:
+        m = _make_module(Path(tempfile.mkdtemp()))
+        asked = []
+        m._compose_exec = lambda *cmd, **_: asked.append(cmd) or "2099.01.002\n"
+        m.verify_version("2099.01.002")
+        assert asked == [("cat", "/app/VERSION")]
+        with pytest.raises(RuntimeError, match="attendu 2099.01.003"):
+            m.verify_version("2099.01.003")
+
+
+class TestBackupKeepsOriginal:
+    def test_retry_does_not_overwrite_first_backup(self) -> None:
+        m = _make_module(Path(tempfile.mkdtemp()))
+        files = ["app.db", "app.db.pre-2099.01.001", "app.db.pre-2098.12.001"]
+        calls = []
+
+        def fake(*cmd, **_):
+            calls.append(cmd)
+            if cmd[0] == "find":
+                return "/app/data/app.db\n"
+            if cmd[0] == "cp":
+                files.insert(1, os.path.basename(cmd[2]))
+            return "\n".join(files) if cmd[0] == "ls" else ""
+
+        m._compose_exec = fake
+        first = m._backup_dbs("2099.01.002")
+        retries = [m._backup_dbs("2099.01.002") for _ in range(4)]
+        assert first == ["/app/data/app.db.pre-2099.01.002"]
+        assert all(r != first and r[0].startswith(first[0] + ".") for r in retries)
+        assert ("rm", "-f", first[0]) not in calls  # la rotation la garde aussi
+
+
+class TestBuildVersion:
+    def test_compose_up_passes_version(self) -> None:
+        """Une ligne VERSION= restée dans .env ne doit pas figer l'image."""
+        m = _make_module(Path(tempfile.mkdtemp()))
+        with patch.object(m.subprocess, "run") as run:
+            run.return_value.returncode = 0
+            m._compose_up("-d", "--build", version="2099.01.002")
+        assert run.call_args.kwargs["env"]["VERSION"] == "2099.01.002"

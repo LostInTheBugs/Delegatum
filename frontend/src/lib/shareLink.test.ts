@@ -5,19 +5,21 @@
  *
  * Invariants critiques :
  * - Le code de lecture n'est jamais transmis au serveur (l'enveloppe seule l'est)
- * - Wrap avec le code → unwrap avec le bon code → DEK identique
+ * - Wrap avec le code → unwrap avec le bon code → clé identique
  * - Mauvais code → WrongPasswordError (jamais d'échec silencieux)
  * - Deux wraps différents (aléatoire) → enveloppes différentes
  * - Sections en clair (sans nonce) et chiffrées déchiffrées correctement
  */
 
 import { describe, it, expect } from "vitest";
-import { generateDEK, WrongPasswordError, encryptSection } from "./vault";
+import { generateDEK, WrongPasswordError, decryptSection, encryptSection } from "./vault";
 import {
   generateReadCode,
-  wrapDEKForSharing,
-  unwrapSharedDEK,
+  wrapShareKey,
+  unwrapShareKey,
+  createSharePackage,
   decryptSharedSections,
+  normalizeReadCode,
   b64encode,
   b64decode,
   type SharedSection,
@@ -85,38 +87,38 @@ describe("generateReadCode", () => {
   });
 });
 
-describe("wrapDEKForSharing / unwrapSharedDEK", () => {
-  it("round-trip : bon code → DEK identique", async () => {
+describe("wrapShareKey / unwrapShareKey", () => {
+  it("round-trip : bon code → clé identique", async () => {
     const dek = generateDEK();
     const code = generateReadCode();
-    const { envelope } = await wrapDEKForSharing(dek, code);
+    const envelope = await wrapShareKey(dek, code);
 
     // L'enveloppe ne contient pas le code en clair
     expect(envelope).not.toContain(code);
 
-    const recovered = await unwrapSharedDEK(envelope, code);
+    const recovered = await unwrapShareKey(envelope, code);
     expect(Buffer.from(recovered).equals(Buffer.from(dek))).toBe(true);
   });
 
   it("mauvais code → WrongPasswordError", async () => {
     const dek = generateDEK();
-    const { envelope } = await wrapDEKForSharing(dek, generateReadCode());
-    await expect(unwrapSharedDEK(envelope, "AAAAAAAA")).rejects.toThrow(WrongPasswordError);
+    const envelope = await wrapShareKey(dek, generateReadCode());
+    await expect(unwrapShareKey(envelope, "AAAAAAAA")).rejects.toThrow(WrongPasswordError);
   });
 
   it("enveloppe corrompue → erreur (jamais d'échec silencieux)", async () => {
     const dek = generateDEK();
-    const { envelope } = await wrapDEKForSharing(dek, generateReadCode());
+    const envelope = await wrapShareKey(dek, generateReadCode());
     const tampered = envelope.replace('"algo":"argon2id"', '"algo":"argon2idx"');
-    await expect(unwrapSharedDEK(tampered, "AAAAAAAA")).rejects.toThrow();
+    await expect(unwrapShareKey(tampered, "AAAAAAAA")).rejects.toThrow();
   });
 
-  it("deux wraps du même DEK produisent des enveloppes différentes", async () => {
+  it("deux wraps de la même clé produisent des enveloppes différentes", async () => {
     const dek = generateDEK();
     const code = "ABCD1234";
-    const e1 = await wrapDEKForSharing(dek, code);
-    const e2 = await wrapDEKForSharing(dek, code);
-    expect(e1.envelope).not.toBe(e2.envelope);
+    const e1 = await wrapShareKey(dek, code);
+    const e2 = await wrapShareKey(dek, code);
+    expect(e1).not.toBe(e2);
   });
 });
 
@@ -154,5 +156,57 @@ describe("decryptSharedSections", () => {
     }];
     const out = await decryptSharedSections(dek, sections);
     expect(out[0].text).toBe("texte en clair");
+  });
+});
+
+describe("createSharePackage", () => {
+  async function encrypted(dek: Uint8Array, title: string, visibility: string, text: string) {
+    const { ciphertext, nonce } = await encryptSection(dek, new TextEncoder().encode(text));
+    return { title, visibility, content: b64encode(ciphertext), nonce: b64encode(nonce) };
+  }
+
+  it("le code ouvre les sections partagées, sans donner la clé du coffre", async () => {
+    const dek = generateDEK();
+    const internal = await encrypted(dek, "Interne", "interne", "stratégie de négociation");
+    const pkg = await createSharePackage(
+      [internal, await encrypted(dek, "Décision", "partage", "horaires d'été")], dek);
+
+    expect(pkg.sections.map(s => s.title)).toEqual(["Décision"]);
+    const shareKey = await unwrapShareKey(pkg.envelope, pkg.code);
+    expect((await decryptSharedSections(shareKey, pkg.sections))[0].text).toBe("horaires d'été");
+
+    // La clé obtenue par la direction n'est pas celle du coffre et n'ouvre rien d'autre
+    expect(Buffer.from(shareKey).equals(Buffer.from(dek))).toBe(false);
+    await expect(
+      decryptSection(shareKey, b64decode(internal.content), b64decode(internal.nonce)),
+    ).rejects.toThrow();
+  });
+
+  it("deux partages du même PV ont des clés différentes", async () => {
+    const dek = generateDEK();
+    const s = [await encrypted(dek, "D", "partage", "x")];
+    const [a, b] = [await createSharePackage(s, dek), await createSharePackage(s, dek)];
+    const ka = await unwrapShareKey(a.envelope, a.code);
+    const kb = await unwrapShareKey(b.envelope, b.code);
+    expect(Buffer.from(ka).equals(Buffer.from(kb))).toBe(false);
+  });
+
+  it("un PV en clair est chiffré pour le partage", async () => {
+    const plain = b64encode(new TextEncoder().encode("texte en clair"));
+    const pkg = await createSharePackage([{ title: "D", visibility: "partage", content: plain, nonce: null }], null);
+    expect(pkg.sections[0].content).not.toBe(plain);
+    const key = await unwrapShareKey(pkg.envelope, pkg.code);
+    expect((await decryptSharedSections(key, pkg.sections))[0].text).toBe("texte en clair");
+  });
+
+  it("coffre verrouillé → erreur, jamais de partage illisible", async () => {
+    const s = await encrypted(generateDEK(), "D", "partage", "x");
+    await expect(createSharePackage([s], null)).rejects.toThrow();
+  });
+});
+
+describe("normalizeReadCode", () => {
+  it("accepte minuscules, espaces et tirets", () => {
+    expect(normalizeReadCode(" abcd-efgh 2345 ")).toBe("ABCDEFGH2345");
   });
 });

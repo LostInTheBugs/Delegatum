@@ -10,17 +10,64 @@ from app.core.security import verify_password, create_access_token, hash_passwor
 from app.core.captcha import validate_captcha
 from app.core.mfa_policy import _exempt_org, is_privileged, mfa_setup_required, privileged_mfa_required
 from app.core.mfa import generate_totp_secret, generate_totp_uri, generate_qr_code_b64, verify_totp
-from app.core.ratelimit import check_rate_limit, client_ip
+from app.core.mfa_backup import (
+    consume_backup_code, delete_backup_codes, generate_backup_codes,
+    remaining_backup_codes, reset_mfa,
+)
+from app.core.ratelimit import (
+    check_rate_limit, clear_rate_limit, client_ip, is_rate_limited, refund_attempt,
+)
 from app.core.permissions import is_access_expired
 from app.models import User
 from app.models.jwt_revocation import JwtRevocation
 from app.schemas.auth import (
     LoginRequest, MfaLoginRequest, TokenResponse, UserResponse,
-    MfaSetupResponse, MfaVerifyRequest, MfaDisableRequest,
+    MfaSetupResponse, MfaVerifyRequest, MfaDisableRequest, MfaConfirmRequest, MfaBackupCodesResponse,
 )
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 security = HTTPBearer()
+
+# Mots de passe erronés pour un même compte, toutes adresses confondues
+LOGIN_ACCOUNT_MAX_FAILURES = 30
+
+
+def _fresh_token(user: User) -> str:
+    return create_access_token(data={
+        "sub": str(user.id), "org_id": user.organization_id, "typ": "access",
+        "ver": user.token_version or 0,
+    })
+
+
+def _check_second_factor(user: User, code: str, db: Session) -> None:
+    """Vérifie un code TOTP ou un code de secours (consommé s'il est valide).
+
+    5 échecs → compte bloqué 15 minutes, quel que soit le type de code."""
+    now = datetime.now()
+    if user.totp_locked_until and user.totp_locked_until > now:
+        raise HTTPException(
+            status_code=429,
+            detail="Trop de tentatives MFA. Compte verrouillé temporairement (15 minutes).",
+        )
+    if verify_totp(user.totp_secret, code.strip()) or consume_backup_code(user.id, code, db):
+        user.totp_failed_attempts = 0
+        user.totp_locked_until = None
+        db.commit()
+        return
+    user.totp_failed_attempts = (user.totp_failed_attempts or 0) + 1
+    if user.totp_failed_attempts >= 5:
+        user.totp_locked_until = now + timedelta(minutes=15)
+        user.totp_failed_attempts = 0
+    db.commit()
+    raise HTTPException(status_code=401, detail="Code invalide")
+
+
+def _confirm_mfa_change(body: MfaConfirmRequest, user: User, db: Session) -> None:
+    if not user.totp_enabled or not user.totp_secret:
+        raise HTTPException(status_code=400, detail="MFA n'est pas activé")
+    if not verify_password(body.password, user.password_hash):
+        raise HTTPException(status_code=401, detail="Mot de passe incorrect")
+    _check_second_factor(user, body.code, db)
 
 
 # ── CAPTCHA ────────────────────────────────────────────────────────
@@ -37,13 +84,20 @@ def get_captcha():
 @router.post("/login", response_model=TokenResponse)
 def login(body: LoginRequest, request: Request, db: Session = Depends(get_db)):
     # Anti brute-force : 10 tentatives / 15 min / IP
-    check_rate_limit(f"login:{client_ip(request)}", 10, 900)
+    ip_key = f"login:{client_ip(request)}"
+    check_rate_limit(ip_key, 10, 900)
     # Validate CAPTCHA
     if not validate_captcha(body.captcha_id, body.captcha_answer):
         raise HTTPException(status_code=400, detail="CAPTCHA invalide")
 
+    # Attaque répartie sur plusieurs adresses contre un même compte
+    account_key = f"login-account:{normalize_email(body.email)}"
+    if is_rate_limited(account_key, LOGIN_ACCOUNT_MAX_FAILURES, 900):
+        raise HTTPException(status_code=429, detail="Trop de tentatives. Réessayez dans quelques minutes.")
+
     user = db.query(User).filter(User.email == normalize_email(body.email)).first()
     if not user or not verify_password(body.password, user.password_hash):
+        check_rate_limit(account_key, LOGIN_ACCOUNT_MAX_FAILURES, 900)
         raise HTTPException(status_code=401, detail="Email ou mot de passe incorrect")
     if not user.is_active:
         raise HTTPException(status_code=403, detail="Compte désactivé")
@@ -51,6 +105,9 @@ def login(body: LoginRequest, request: Request, db: Session = Depends(get_db)):
     # Vérification expiration d'accès (RBAC)
     if is_access_expired(user):
         raise HTTPException(status_code=401, detail="Accès expiré")
+
+    refund_attempt(ip_key)
+    clear_rate_limit(account_key)
 
     # MFA: if enabled, return a temporary MFA token (3 min expiry)
     if user.totp_enabled:
@@ -61,8 +118,7 @@ def login(body: LoginRequest, request: Request, db: Session = Depends(get_db)):
         )
         return TokenResponse(access_token="", mfa_required=True, mfa_token=mfa_token)
 
-    token = create_access_token(data={"sub": str(user.id), "org_id": user.organization_id, "typ": "access", "ver": user.token_version or 0})
-    return TokenResponse(access_token=token, mfa_required=False, mfa_setup_required=mfa_setup_required(user))
+    return TokenResponse(access_token=_fresh_token(user), mfa_required=False, mfa_setup_required=mfa_setup_required(user))
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
@@ -106,9 +162,10 @@ def revoke_user_tokens(
 
 @router.post("/mfa/login", response_model=TokenResponse)
 def mfa_login(body: MfaLoginRequest, request: Request, db: Session = Depends(get_db)):
-    """Second step: verify TOTP code after password."""
+    """Second step, after the password: TOTP code or one-time backup code."""
     # Anti brute-force : 10 tentatives / 15 min / IP
-    check_rate_limit(f"mfa:{client_ip(request)}", 10, 900)
+    ip_key = f"mfa:{client_ip(request)}"
+    check_rate_limit(ip_key, 10, 900)
 
     payload = decode_access_token(body.mfa_token)
     if payload is None or payload.get("typ") != "mfa_pending" or not payload.get("mfa"):
@@ -126,29 +183,10 @@ def mfa_login(body: MfaLoginRequest, request: Request, db: Session = Depends(get
     if not user.totp_enabled or not user.totp_secret:
         raise HTTPException(status_code=400, detail="MFA non configuré")
 
-    # Verrouillage anti brute-force TOTP : 5 échecs → 15 min de blocage
-    now = datetime.now()
-    if user.totp_locked_until and user.totp_locked_until > now:
-        raise HTTPException(
-            status_code=429,
-            detail="Trop de tentatives MFA. Compte verrouillé temporairement (15 minutes).",
-        )
+    _check_second_factor(user, body.totp_code, db)
+    refund_attempt(ip_key)
 
-    if not verify_totp(user.totp_secret, body.totp_code):
-        user.totp_failed_attempts = (user.totp_failed_attempts or 0) + 1
-        if user.totp_failed_attempts >= 5:
-            user.totp_locked_until = now + timedelta(minutes=15)
-            user.totp_failed_attempts = 0
-        db.commit()
-        raise HTTPException(status_code=401, detail="Code TOTP invalide")
-
-    # Succès → réinitialisation du compteur
-    user.totp_failed_attempts = 0
-    user.totp_locked_until = None
-    db.commit()
-
-    token = create_access_token(data={"sub": str(user.id), "org_id": user.organization_id, "typ": "access", "ver": user.token_version or 0})
-    return TokenResponse(access_token=token, mfa_required=False)
+    return TokenResponse(access_token=_fresh_token(user), mfa_required=False)
 
 
 # ── MFA SETUP ──────────────────────────────────────────────────────
@@ -184,8 +222,47 @@ def mfa_verify(
         raise HTTPException(status_code=401, detail="Code TOTP invalide. Réessayez.")
 
     current_user.totp_enabled = True
+    codes = generate_backup_codes(current_user.id, db)
     db.commit()
-    return {"status": "ok", "message": "MFA activé avec succès"}
+    return {"status": "ok", "message": "MFA activé avec succès", "backup_codes": codes}
+
+
+@router.get("/mfa/backup-codes")
+def mfa_backup_codes_status(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Nombre de codes de secours encore utilisables (jamais les codes)."""
+    return {"remaining": remaining_backup_codes(current_user.id, db)}
+
+
+@router.post("/mfa/backup-codes", response_model=MfaBackupCodesResponse)
+def mfa_regenerate_backup_codes(
+    body: MfaConfirmRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Crée 10 nouveaux codes ; les anciens ne fonctionnent plus."""
+    _confirm_mfa_change(body, current_user, db)
+    codes = generate_backup_codes(current_user.id, db)
+    db.commit()
+    return MfaBackupCodesResponse(backup_codes=codes)
+
+
+@router.post("/mfa/reset", response_model=TokenResponse)
+def mfa_reset_own(
+    body: MfaConfirmRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Changer de téléphone : retire le MFA pour en configurer un nouveau.
+
+    Ouvert aux comptes privilégiés, qui ne peuvent pas désactiver le MFA : il
+    faut le mot de passe ET un code, et l'accès reste limité à la page du
+    compte tant que le MFA n'est pas réactivé. Les autres sessions sont fermées.
+    """
+    _confirm_mfa_change(body, current_user, db)
+    reset_mfa(current_user, db)
+    db.commit()
+    return TokenResponse(access_token=_fresh_token(current_user),
+                         mfa_setup_required=mfa_setup_required(current_user))
 
 
 @router.post("/mfa/disable")
@@ -204,6 +281,7 @@ def mfa_disable(
 
     current_user.totp_secret = None
     current_user.totp_enabled = False
+    delete_backup_codes(current_user.id, db)
     db.commit()
     return {"status": "ok", "message": "MFA désactivé"}
 

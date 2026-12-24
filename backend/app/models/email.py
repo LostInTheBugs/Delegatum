@@ -14,9 +14,9 @@ rappel), transportée selon le mode configuré par l'organisation :
 
 Le clair des PV ne transite JAMAIS par le serveur : l'envoi du PV vers la
 direction passe par un MinuteShareLink — le client (coffre déverrouillé)
-chiffre la DEK sous une clé dérivée d'un code de lecture saisi par la
-direction, stocke l'enveloppe côté serveur, et la direction déchiffre dans
-SON navigateur à partir du code. Le serveur ne détient que l'enveloppe.
+rechiffre les sections partagées sous une clé à usage unique, enveloppe cette
+clé sous un code de lecture, et la direction déchiffre dans SON navigateur à
+partir du code. La clé du coffre n'est jamais partagée.
 """
 from sqlalchemy import Column, Integer, String, Boolean, DateTime, ForeignKey, Text, JSON, Enum as SAEnum, event
 from sqlalchemy.orm import relationship
@@ -164,9 +164,11 @@ class EmailOutbox(Base):
 class MinuteShareLink(Base):
     """Lien sécurisé de lecture d'un PV pour la direction (sans compte).
 
-    Le serveur ne détient que l'enveloppe (DEK chiffrée sous la clé dérivée
-    du code de lecture) — le contenu n'est déchiffrable que dans le
-    navigateur du destinataire, avec le code transmis par un canal séparé.
+    Chaque lien a sa propre clé aléatoire. Le serveur ne détient que cette clé
+    chiffrée sous le code de lecture (`envelope`) et la copie des sections
+    partagées, rechiffrée sous cette clé (`content`). Le destinataire
+    n'obtient donc jamais la clé du coffre. Un lien sans copie (créé par une
+    version antérieure) n'est plus lisible.
     """
 
     __tablename__ = "minute_share_links"
@@ -186,3 +188,19 @@ class MinuteShareLink(Base):
 
     minute = relationship("Minute")
     created_by = relationship("User")
+    content = relationship("MinuteShareContent", uselist=False, cascade="all, delete-orphan")
+
+
+class MinuteShareContent(Base):
+    """Copie des sections partagées, figée à la création du lien.
+
+    Table séparée (et non colonne) : l'application de bureau crée les tables
+    manquantes au démarrage, mais n'exécute pas les migrations.
+    """
+
+    __tablename__ = "minute_share_contents"
+
+    id = Column(Integer, primary_key=True)
+    link_id = Column(Integer, ForeignKey("minute_share_links.id"), nullable=False, unique=True, index=True)
+    # [{position, title, content: b64 AES-256-GCM, nonce: b64}]
+    sections = Column(JSON, nullable=False)

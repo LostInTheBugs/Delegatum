@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { useParams } from 'react-router-dom'
 import { useT } from '../i18n/I18nContext'
 import { WrongPasswordError } from '../lib/vault'
-import { b64encode, decryptSharedSections, unwrapSharedDEK, type SharedSection } from '../lib/shareLink'
+import { b64encode, decryptSharedSections, normalizeReadCode, unwrapShareKey, type SharedSection } from '../lib/shareLink'
 import { exportDirectionPDF, type DirectionPreview } from '../lib/pdfExport'
 import { saveBlob } from '../lib/download'
 
@@ -71,12 +71,11 @@ export default function ShareView() {
       if (!r.ok) throw new Error('Impossible de charger le PV')
       const content: SharedContent = await r.json()
 
-      // Déchiffrement local : DEK ← enveloppe + code → sections en clair
-      const dek = await unwrapSharedDEK(content.envelope, code.trim().toUpperCase())
-      const plain = await decryptSharedSections(dek, content.sections)
+      // Déchiffrement local : clé du lien ← enveloppe + code → sections en clair
+      const shareKey = await unwrapShareKey(content.envelope, normalizeReadCode(code))
+      const plain = await decryptSharedSections(shareKey, content.sections)
       setSections(plain)
-      // Zéro le DEK après usage
-      dek.fill(0)
+      shareKey.fill(0)
     } catch (e: unknown) {
       if (e instanceof WrongPasswordError) {
         setWrongCode(true)
@@ -153,15 +152,15 @@ export default function ShareView() {
                 <input
                   value={code}
                   onChange={e => { setCode(e.target.value.toUpperCase()); setWrongCode(false) }}
-                  placeholder="EX : 4K7M2P9X"
-                  style={{ textAlign: 'center', letterSpacing: 4, textTransform: 'uppercase', fontWeight: 700 }}
-                  maxLength={8}
+                  placeholder="EX : 4K7M2P9XQR5T"
+                  style={{ textAlign: 'center', letterSpacing: 3, textTransform: 'uppercase', fontWeight: 700 }}
+                  maxLength={20}
                   autoFocus
                 />
               </div>
               {wrongCode && <div className="error-msg">Code incorrect — vérifiez auprès du bureau de la délégation.</div>}
               {errorMsg && <div className="error-msg">{errorMsg}</div>}
-              <button type="submit" className="btn btn-primary" disabled={unlocking || code.length < 4} style={{ width: '100%' }}>
+              <button type="submit" className="btn btn-primary" disabled={unlocking || normalizeReadCode(code).length < 8} style={{ width: '100%' }}>
                 {unlocking ? <div className="spinner" /> : '🔓 Consulter le PV'}
               </button>
               {info?.expires_at && (

@@ -34,7 +34,7 @@ class LoginRequest(BaseModel):
 
 class MfaLoginRequest(BaseModel):
     mfa_token: str
-    totp_code: str
+    totp_code: str = Field(max_length=32)  # code TOTP (6 chiffres) ou code de secours
 
 
 class RegisterRequest(BaseModel):
@@ -92,6 +92,17 @@ class MfaVerifyRequest(BaseModel):
 
 class MfaDisableRequest(BaseModel):
     password: str
+
+
+class MfaConfirmRequest(BaseModel):
+    """Opération sensible sur le MFA : mot de passe + code TOTP ou de secours."""
+    password: str
+    code: str = Field(max_length=32)
+
+
+class MfaBackupCodesResponse(BaseModel):
+    """Codes en clair : affichés une seule fois, à la création."""
+    backup_codes: list[str]
 
 
 # ── Invitation ────────────────────────────────────────────────────

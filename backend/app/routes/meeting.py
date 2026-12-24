@@ -1,9 +1,11 @@
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.deps import get_current_user, require_access
 from app.models import User, UserRole
+from app.models.minute import Minute
 from app.models.meeting import Meeting, MeetingPoint, MeetingInvitee, MeetingStatus, InviteeStatus
 from app.schemas.meeting import (
     CreateMeetingRequest, MeetingResponse, RespondRequest,
@@ -12,6 +14,17 @@ from app.schemas.meeting import (
 
 router = APIRouter(prefix="/api/meetings", tags=["meetings"],
                    dependencies=[Depends(require_access("meetings"))])
+
+
+def _free_meeting_id(db: Session) -> int | None:
+    """Numéro à imposer à la nouvelle réunion, ou None (choix de la base).
+
+    SQLite réattribue le numéro d'une réunion supprimée. Si un ancien PV y est
+    encore rattaché, il apparaîtrait sur la nouvelle réunion.
+    """
+    last_minute = db.query(func.max(Minute.meeting_id)).scalar() or 0
+    last_meeting = db.query(func.max(Meeting.id)).scalar() or 0
+    return last_minute + 1 if last_minute > last_meeting else None
 
 
 def _meeting_to_response(m: Meeting) -> dict:
@@ -71,6 +84,7 @@ def create_meeting(
             raise HTTPException(status_code=400, detail="Avec la direction, la réunion doit être planifiée au moins 5 jours ouvrables à l'avance (J+7 calendaires minimum)")
 
     meeting = Meeting(
+        id=_free_meeting_id(db),
         title=body.title,
         date=body.date,
         location=body.location,
@@ -237,6 +251,11 @@ def delete_meeting(
         raise HTTPException(status_code=404)
     if current_user.role != UserRole.admin and meeting.created_by_id != current_user.id:
         raise HTTPException(status_code=403, detail="Seul l'admin ou le créateur peut supprimer")
+    if db.query(Minute.id).filter(Minute.meeting_id == meeting.id).first():
+        raise HTTPException(
+            status_code=409,
+            detail="Cette réunion a un PV : elle ne peut pas être supprimée. Vous pouvez l'annuler.",
+        )
     db.delete(meeting)
     db.commit()
     return None

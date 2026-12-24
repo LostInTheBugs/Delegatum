@@ -27,6 +27,11 @@ def _b64(s: str) -> str:
     return base64.b64encode(s.encode()).decode()
 
 
+# Copie des sections partagées, rechiffrée par le navigateur sous la clé du lien
+SHARED = [{"position": 0, "title": "Partage",
+           "content": base64.b64encode(b"\x01" * 40).decode(), "nonce": base64.b64encode(b"\x02" * 12).decode()}]
+
+
 def _setup_config(client, token, mode="eml", direction_email="direction@corp.lu"):
     h = {"Authorization": f"Bearer {token}"}
     r = client.put("/api/emails/config", json={
@@ -330,6 +335,7 @@ class TestShareLinks:
         # Notre helper ne valide pas — le PV reste brouillon
         r = client.post(f"/api/minutes/{minute_id}/share-links", json={
             "envelope": json.dumps({"algo": "argon2id", "salt": "x", "nonce": "y", "wrapped": "z"}),
+            "sections": SHARED,
         }, headers=h)
         assert r.status_code == 409
 
@@ -345,7 +351,7 @@ class TestShareLinks:
 
         envelope = json.dumps({"algo": "argon2id", "salt": "c2FsdA==", "nonce": "bm9uY2U=", "wrapped": "d3JhcHBlZA=="})
         r = client.post(f"/api/minutes/{minute_id}/share-links", json={
-            "envelope": envelope, "expires_days": 14,
+            "envelope": envelope, "sections": SHARED, "expires_days": 14,
         }, headers=h)
         assert r.status_code == 200, f"Share failed: {r.json()}"
         data = r.json()
@@ -372,8 +378,10 @@ class TestShareLinks:
         cdata = content.json()
         assert len(cdata["sections"]) == 1  # seulement "Partage"
         assert cdata["sections"][0]["title"] == "Partage"
-        assert cdata["sections"][0]["content"] == _b64("contenu partage")
-        assert "contenu interne" not in json.dumps(cdata)
+        # Le lien sert sa copie rechiffrée, jamais le contenu enregistré du PV
+        assert cdata["sections"] == SHARED
+        assert _b64("contenu interne") not in content.text
+        assert _b64("contenu partage") not in content.text
 
     def test_share_non_bureau_forbidden(self, client, org_with_users):
         token = org_with_users["sophie_token"]
@@ -384,9 +392,52 @@ class TestShareLinks:
 
         # Tom (membre simple) → 403
         r = client.post(f"/api/minutes/{minute_id}/share-links", json={
-            "envelope": json.dumps({"a": "b"}),
+            "envelope": json.dumps({"a": "b"}), "sections": SHARED,
         }, headers={"Authorization": f"Bearer {org_with_users['tom_token']}"})
         assert r.status_code == 403
+
+    def _shared_link(self, client, org_with_users):
+        h = _setup_config(client, org_with_users["sophie_token"])
+        minute_id = _create_validated_minute(client, org_with_users["sophie_token"])
+        client.post(f"/api/minutes/{minute_id}/validate",
+                    headers={"Authorization": f"Bearer {org_with_users['marc_token']}"})
+        r = client.post(f"/api/minutes/{minute_id}/share-links", headers=h,
+                        json={"envelope": json.dumps({"a": "b"}), "sections": SHARED})
+        assert r.status_code == 200, r.json()
+        return h, minute_id, r.json()["token"]
+
+    def test_share_refuses_internal_or_stale_sections(self, client, org_with_users):
+        """La copie envoyée doit correspondre aux sections partagées enregistrées."""
+        h, minute_id, _ = self._shared_link(client, org_with_users)
+        url = f"/api/minutes/{minute_id}/share-links"
+        internal = [*SHARED, {**SHARED[0], "position": 1, "title": "Interne"}]
+        assert client.post(url, headers=h, json={"envelope": "{'a': 'b'}", "sections": internal}).status_code == 409
+        assert client.post(url, headers=h, json={"envelope": "{'a': 'b'}", "sections": []}).status_code == 422
+        plaintext = [{**SHARED[0], "nonce": ""}]
+        assert client.post(url, headers=h, json={"envelope": "{'a': 'b'}", "sections": plaintext}).status_code == 422
+
+    def test_share_link_closed_when_minute_is_reopened(self, client, org_with_users):
+        h, minute_id, token_link = self._shared_link(client, org_with_users)
+        # Une modification purement interne ne touche pas la version partagée
+        def put(shared):
+            return client.put(f"/api/minutes/{minute_id}/sections", headers=h, json={"sections": [
+                {"position": 0, "title": "Interne", "content": _b64("autre"), "visibility": "interne"},
+                {"position": 1, "title": "Partage", "content": _b64(shared), "visibility": "partage"}]})
+        assert put("contenu partage").json()["status"] == "valide"
+        assert client.get(f"/api/share-links/{token_link}/content").json()["sections"] == SHARED
+        assert put("brouillon en cours").json()["status"] == "brouillon"
+        assert client.get(f"/api/share-links/{token_link}/content").status_code == 410
+
+    def test_share_link_from_older_version_is_closed(self, client, org_with_users):
+        """Un lien sans copie propre (enveloppe contenant la clé du coffre) ne s'ouvre plus."""
+        from app.models.email import MinuteShareContent
+        _, _, token_link = self._shared_link(client, org_with_users)
+        db = SessionLocal()
+        db.query(MinuteShareContent).delete()
+        db.commit()
+        db.close()
+        assert client.get(f"/api/share-links/{token_link}").status_code == 410
+        assert client.get(f"/api/share-links/{token_link}/content").status_code == 410
 
     def test_share_unknown_link_404(self, client):
         r = client.get("/api/share-links/doesnotexist")
@@ -399,7 +450,7 @@ class TestShareLinks:
         marc_token = org_with_users["marc_token"]
         client.post(f"/api/minutes/{minute_id}/validate", headers={"Authorization": f"Bearer {marc_token}"})
         r = client.post(f"/api/minutes/{minute_id}/share-links", json={
-            "envelope": json.dumps({"a": "b"}),
+            "envelope": json.dumps({"a": "b"}), "sections": SHARED,
         }, headers=h)
         token_link = r.json()["token"]
         rv = client.post(f"/api/share-links/{token_link}/revoke", headers=h)
@@ -414,7 +465,7 @@ class TestShareLinks:
         marc_token = org_with_users["marc_token"]
         client.post(f"/api/minutes/{minute_id}/validate", headers={"Authorization": f"Bearer {marc_token}"})
         r = client.post(f"/api/minutes/{minute_id}/share-links", json={
-            "envelope": json.dumps({"a": "b"}), "expires_days": 1,
+            "envelope": json.dumps({"a": "b"}), "sections": SHARED, "expires_days": 1,
         }, headers=h)
         token_link = r.json()["token"]
 
@@ -446,3 +497,17 @@ class TestShareLinks:
             assert {m.recipient_email for m in msgs} == {"sophie@testpv.lu", "marc@testpv.lu", "tom@testpv.lu"}
         finally:
             db.close()
+
+    def test_send_to_dp_skips_people_without_access_to_minutes(self, client, org_with_users):
+        from tests.helpers import create_user
+        token = org_with_users["sophie_token"]
+        h = _setup_config(client, token)
+        db = SessionLocal()
+        create_user(db, "salarie@test.lu", "test123456", org_with_users["org_id"], delegue_status="employe")
+        create_user(db, "rh@test.lu", "test123456", org_with_users["org_id"],
+                    delegue_status="employe", account_type="rh")
+        db.close()
+        minute_id = _create_validated_minute(client, token)
+        client.post(f"/api/minutes/{minute_id}/validate",
+                    headers={"Authorization": f"Bearer {org_with_users['marc_token']}"})
+        assert client.post(f"/api/minutes/{minute_id}/send-to-dp", headers=h).json()["queued"] == 3
