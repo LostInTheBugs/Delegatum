@@ -12,7 +12,7 @@ from app.models import User, UserRole, Organization
 from app.models.email import EmailConfig, EmailEventType, TransportMode
 from app.models.minute import Minute, MinuteSection, MinutePublication, MinuteStatus, SectionVisibility
 from app.models.meeting import Meeting
-from app.models.vault_key import VaultKey
+from app.core.vault_version import current_dek_version, require_current_dek
 from app.routes.share import create_share_link, revoke_active_links, share_link_url
 from app.schemas.email import ShareLinkCreate, ShareLinkCreateResponse
 from app.schemas.minute import (
@@ -46,6 +46,7 @@ def _minute_to_response(m: Minute) -> dict:
         "meeting_id": m.meeting_id,
         "status": m.status.value if m.status else "brouillon",
         "is_encrypted": m.is_encrypted,
+        "dek_version": m.dek_version,
         "created_by_id": m.created_by_id,
         "created_by_name": m.created_by.full_name if m.created_by else None,
         "validated_by_id": m.validated_by_id,
@@ -78,17 +79,9 @@ def _projection_fingerprint(sections: list) -> list[tuple[int, str, bytes]]:
     ]
 
 
-def _get_vault_dek_version(org_id: int, db: Session) -> int | None:
-    """Return the current DEK version for the org's vault, or None if no vault."""
-    vk = db.query(VaultKey).filter(
-        VaultKey.organization_id == org_id, VaultKey.user_id.isnot(None)
-    ).first()
-    return vk.dek_version if vk else None
-
-
-def _check_encryption_guard(org_id: int, sections: list, db: Session) -> None:
+def _check_encryption_guard(org_id: int, body, db: Session) -> None:
     """If the org's vault is enabled, refuse sections without a nonce or
-    without a content_digest.
+    without a content_digest, or encrypted with a replaced vault key.
 
     This is a server-side guard: the server must NEVER accept plaintext
     section content when the vault is enabled. An attacker who compromised
@@ -103,7 +96,8 @@ def _check_encryption_guard(org_id: int, sections: list, db: Session) -> None:
     org = db.query(Organization).filter(Organization.id == org_id).first()
     if not org or not org.pv_vault_enabled:
         return
-    for sec in sections:
+    require_current_dek(db, org_id, body.dek_version)
+    for sec in body.sections:
         if not sec.nonce:
             raise HTTPException(
                 status_code=422,
@@ -141,7 +135,7 @@ def create_minute(
         raise HTTPException(status_code=400, detail="Un PV existe déjà pour cette réunion")
 
     # Encryption guard: if vault is enabled, refuse plaintext content
-    _check_encryption_guard(current_user.organization_id, body.sections, db)
+    _check_encryption_guard(current_user.organization_id, body, db)
 
     minute = Minute(
         meeting_id=meeting_id,
@@ -154,7 +148,7 @@ def create_minute(
     # Determine DEK version if any section has a nonce
     has_encrypted = any(sec.nonce for sec in body.sections)
     if has_encrypted:
-        dek_version = _get_vault_dek_version(current_user.organization_id, db)
+        dek_version = current_dek_version(db, current_user.organization_id)
         if dek_version is None:
             raise HTTPException(status_code=400, detail="Aucune clé de coffre trouvée — créez le coffre d'abord")
         minute.is_encrypted = True
@@ -303,7 +297,7 @@ def update_sections(
         )
 
     # Encryption guard
-    _check_encryption_guard(current_user.organization_id, body.sections, db)
+    _check_encryption_guard(current_user.organization_id, body, db)
 
     # Empreinte de la projection direction AVANT modification
     old_fingerprint = _projection_fingerprint(list(minute.sections or []))
@@ -317,7 +311,7 @@ def update_sections(
     has_encrypted = any(sec.nonce for sec in body.sections)
     dek_version = None
     if has_encrypted:
-        dek_version = _get_vault_dek_version(current_user.organization_id, db)
+        dek_version = current_dek_version(db, current_user.organization_id)
         if dek_version is None:
             raise HTTPException(status_code=400, detail="Aucune clé de coffre trouvée")
         minute.is_encrypted = True

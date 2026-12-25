@@ -5,6 +5,7 @@ import { useVault } from '../hooks/useVault'
 import NavBar from '../components/NavBar'
 import VaultCreate from '../components/VaultCreate'
 import RecoveryKeyManager from '../components/RecoveryKeyManager'
+import VaultRotation from '../components/VaultRotation'
 import * as api from '../api/client'
 import { useT } from '../i18n/I18nContext'
 import { b64encode, generateReadCode } from '../lib/shareLink'
@@ -37,6 +38,7 @@ export default function EditOrganization() {
   const [msg, setMsg] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [vaultCode, setVaultCode] = useState<{ name: string; code: string } | null>(null)
+  const [vaultCreating, setVaultCreating] = useState(false)
   const [members, setMembers] = useState<Member[]>([])
   const [modules, setModules] = useState<string[]>(organization?.enabled_modules || [])
   const [availableModules, setAvailableModules] = useState<string[]>([...api.ALL_MODULES])
@@ -108,10 +110,19 @@ export default function EditOrganization() {
       // Le code affiché, tirets compris, sera le mot de passe du coffre de ce membre.
       const code = groupCode(generateReadCode(24))
       const env = await wrapDEK(dek, code)
-      await api.grantMemberVaultKey(member.id, {
+      const envelope = {
         wrapped_dek: b64encode(env.wrapped), nonce: b64encode(env.nonce),
         kdf_salt: b64encode(env.kdfSalt), kdf_params: JSON.stringify(env.kdfParams),
-      })
+      }
+      try {
+        await api.grantMemberVaultKey(member.id, envelope)
+      } catch (e) {
+        // 409 coffre encore ouvert : ce membre a déjà un accès. 409 coffre
+        // reverrouillé : la clé vient d'être changée.
+        if (!(e instanceof api.ApiError && e.status === 409 && getSessionDEK())) throw e
+        if (!confirm(t('org.vault_regrant_confirm').replace('{name}', member.full_name))) return
+        await api.grantMemberVaultKey(member.id, envelope, true)
+      }
       setVaultCode({ name: member.full_name, code })
     } catch (e: any) { setErr(e.message) }
   }
@@ -259,8 +270,9 @@ export default function EditOrganization() {
           </div>
         </div>
 
-        {/* Vault section — visible to bureau when vault is disabled */}
-        {isAdmin && isBureau && status === 'disabled' && <VaultCreate />}
+        {/* Vault section — visible to bureau when vault is disabled. Kept mounted
+            once the vault exists: it shows the recovery key, only once. */}
+        {isAdmin && isBureau && (status === 'disabled' || vaultCreating) && <VaultCreate onCreating={() => setVaultCreating(true)} />}
 
         {/* Show vault status when active */}
         {isAdmin && status !== 'disabled' && (
@@ -271,6 +283,7 @@ export default function EditOrganization() {
                '🔒 Le coffre est actif. Déverrouillez-le pour accéder aux PV chiffrés.'}
             </div>
             {status === 'unlocked' && <RecoveryKeyManager />}
+            {isBureau && <VaultRotation />}
           </div>
         )}
 

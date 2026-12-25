@@ -6,7 +6,8 @@ import { useVault } from '../hooks/useVault'
 import { useT } from '../i18n/I18nContext'
 import { exportDirectionPDF, type DirectionPreview } from '../lib/pdfExport'
 import { saveBlob } from '../lib/download'
-import { encryptSection, sectionDigest, getSessionDEK } from '../lib/vault'
+import { encryptSection, sectionDigest, getSessionDEK, getSessionDEKVersion } from '../lib/vault'
+import { noticeVaultKeyChange, VAULT_KEY_CHANGED } from '../api/client'
 import { createSharePackage } from '../lib/shareLink'
 import {
   decryptSectionsForDisplay,
@@ -32,6 +33,7 @@ interface MinuteData {
   meeting_id: number
   status: string
   is_encrypted: boolean
+  dek_version: number | null
   created_by_id: number
   created_by_name: string | null
   validated_by_id: number | null
@@ -91,6 +93,15 @@ export default function MinutesPage() {
 
   useEffect(() => { loadData() }, [meetingId])
 
+  // PV ouvert coffre verrouillé : le relire une fois le coffre déverrouillé.
+  // Sans cela, les sections resteraient vides à l'écran.
+  useEffect(() => {
+    if (vault.status === 'unlocked' && sections.some(s => s._encrypted?.unread)) {
+      setErr(null)
+      loadData()
+    }
+  }, [vault.status])
+
   async function loadData() {
     if (!meetingId) return
     try {
@@ -104,7 +115,14 @@ export default function MinutesPage() {
         const data: MinuteData = await mint.json()
         setMinute(data)
 
-        const resolved = await decryptSectionsForDisplay(data.sections)
+        // Clé du coffre changée depuis le déverrouillage : celle en mémoire
+        // n'ouvre plus ce PV, il faut déverrouiller de nouveau.
+        const loadedVersion = getSessionDEKVersion()
+        if (data.is_encrypted && loadedVersion !== null && (data.dek_version ?? 1) !== loadedVersion) {
+          window.dispatchEvent(new Event(VAULT_KEY_CHANGED))
+        }
+
+        const resolved = await decryptSectionsForDisplay(data.sections, data.dek_version)
         setSections(resolved)
 
         if (needsUnlock(data.sections) && !vaultPrompted) {
@@ -157,15 +175,16 @@ export default function MinutesPage() {
       const r = await fetch(`/api/meetings/${meetingId}/minutes`, {
         method: 'POST',
         headers: { ...h, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sections: sectionsPayload }),
+        body: JSON.stringify({ sections: sectionsPayload, dek_version: getSessionDEKVersion() }),
       })
       if (!r.ok) {
+        noticeVaultKeyChange(r)
         const body = await r.json().catch(() => ({ detail: 'Erreur' }))
         throw new Error(body.detail || 'Erreur')
       }
       const data: MinuteData = await r.json()
       setMinute(data)
-      const resolved = await decryptSectionsForDisplay(data.sections)
+      const resolved = await decryptSectionsForDisplay(data.sections, data.dek_version)
       setSections(resolved)
     } catch (e: any) {
       setErr(e.message)
@@ -212,15 +231,16 @@ export default function MinutesPage() {
       const r = await fetch(`/api/minutes/${minute.id}/sections`, {
         method: 'PUT',
         headers: { ...h, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sections: forSave }),
+        body: JSON.stringify({ sections: forSave, dek_version: getSessionDEKVersion() }),
       })
       if (!r.ok) {
+        noticeVaultKeyChange(r)
         const body = await r.json().catch(() => ({ detail: 'Erreur' }))
         throw new Error(body.detail || 'Erreur')
       }
       const updated: MinuteData = await r.json()
       setMinute(updated)
-      const resolved = await decryptSectionsForDisplay(updated.sections)
+      const resolved = await decryptSectionsForDisplay(updated.sections, updated.dek_version)
       setSections(resolved)
       setMsg(t('minutes.saved'))
       setTimeout(() => setMsg(null), 3000)

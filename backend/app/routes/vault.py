@@ -12,10 +12,13 @@ from app.core.ratelimit import check_rate_limit, client_ip
 from app.core.security import normalize_email, verify_invitation_code
 from app.core.deps import get_current_user, require_access
 from app.models import User, UserRole, Organization, Invitation
+from app.core.vault_version import current_dek_version, key_changed, lock_vault, require_current_dek
+from app.models.minute import Minute, MinuteSection
 from app.models.vault_key import VaultKey
 from app.schemas.vault import (
     CreateVaultRequest, JoinVaultEnvelopeRequest, ReplaceKeyRequest,
     VaultKeyResponse, OwnVaultKeyResponse, VaultStatusResponse, RecoveryKeyRequest,
+    GrantKeyRequest, RotateVaultRequest, RotationMaterial,
 )
 
 router = APIRouter(tags=["vault"],
@@ -37,6 +40,15 @@ def _vault_key_to_response(vk: VaultKey) -> VaultKeyResponse:
         dek_version=vk.dek_version,
         recovery_enabled=vk.recovery_wrapped_dek is not None,
     )
+
+
+def _envelope_columns(env: CreateVaultRequest) -> dict:
+    return {
+        "wrapped_dek": base64.b64decode(env.wrapped_dek),
+        "nonce": base64.b64decode(env.nonce),
+        "kdf_salt": base64.b64decode(env.kdf_salt),
+        "kdf_params": env.kdf_params,
+    }
 
 
 def _own_key(user: User, db: Session) -> VaultKey | None:
@@ -175,6 +187,8 @@ def replace_own_key(
     except json.JSONDecodeError:
         raise HTTPException(status_code=400, detail="kdf_params: invalid JSON")
 
+    require_current_dek(db, current_user.organization_id, body.dek_version)
+
     vk.wrapped_dek = wrapped_dek
     vk.nonce = nonce
     vk.kdf_salt = kdf_salt
@@ -222,6 +236,8 @@ def attach_invitation_vault_envelope(
     if not org or not org.pv_vault_enabled:
         raise HTTPException(status_code=400, detail="Le coffre n'est pas activé pour cette organisation")
 
+    dek_version = require_current_dek(db, current_user.organization_id, body.dek_version)
+
     # Check no existing envelope for this invitation
     existing = (
         db.query(VaultKey)
@@ -256,7 +272,7 @@ def attach_invitation_vault_envelope(
         nonce=nonce,
         kdf_salt=kdf_salt,
         kdf_params=body.kdf_params,
-        dek_version=1,
+        dek_version=dek_version or 1,
     )
     db.add(vk)
     db.commit()
@@ -332,11 +348,12 @@ def get_join_vault_envelope(
 @router.post("/api/vault/members/{user_id}/key", status_code=status.HTTP_201_CREATED)
 def grant_member_key(
     user_id: int,
-    body: CreateVaultRequest,
+    body: GrantKeyRequest,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Give the vault to a member who joined without a key.
+    """Give the vault to a member who joined without a key, or (`replace`)
+    who lost their vault password.
 
     The caller (vault unlocked) wraps the DEK under a one-time code generated
     in the browser and hands the code over directly. The member uses it as
@@ -354,20 +371,172 @@ def grant_member_key(
         raise HTTPException(status_code=404, detail="Membre introuvable")
     if not vault_eligible(target):
         raise HTTPException(status_code=400, detail="Le coffre est réservé aux membres de la délégation")
-    if _own_key(target, db) is not None:
-        raise HTTPException(status_code=409, detail="Ce membre a déjà accès au coffre")
-
-    db.add(VaultKey(
-        organization_id=current_user.organization_id,
-        user_id=target.id,
-        wrapped_dek=base64.b64decode(body.wrapped_dek),
-        nonce=base64.b64decode(body.nonce),
-        kdf_salt=base64.b64decode(body.kdf_salt),
-        kdf_params=body.kdf_params,
-        dek_version=_own_key(current_user, db).dek_version,
-    ))
+    dek_version = require_current_dek(db, current_user.organization_id, body.dek_version)
+    existing = _own_key(target, db)
+    if existing is not None:
+        if not body.replace:
+            raise HTTPException(status_code=409, detail="Ce membre a déjà accès au coffre")
+        for column, value in _envelope_columns(body).items():
+            setattr(existing, column, value)
+    else:
+        db.add(VaultKey(
+            organization_id=current_user.organization_id,
+            user_id=target.id,
+            dek_version=dek_version,
+            **_envelope_columns(body),
+        ))
     db.commit()
     return {"user_id": target.id, "granted": True}
+
+
+# ── Changement de la clé du coffre ─────────────────────────────────
+#
+# Le navigateur d'un membre du bureau génère une nouvelle DEK, rechiffre tous
+# les PV et prépare une enveloppe par membre, sous un code à lui remettre. Le
+# serveur remplace le tout en une transaction. La nouvelle DEK n'est JAMAIS
+# enveloppée sous l'ancienne : qui détient l'ancienne n'en tirerait rien.
+
+
+def _rotation_key(user: User, db: Session) -> VaultKey:
+    """Clé de l'appelant, s'il a le droit de changer la clé du coffre."""
+    if user.delegue_role.value not in BUREAU_ROLES:
+        raise HTTPException(status_code=403, detail="Réservé au bureau de la délégation")
+    own = _own_key(user, db)
+    if own is None:
+        raise HTTPException(status_code=404, detail="Vous n'avez pas de clé pour le coffre de cette organisation")
+    # La démo restaure chaque nuit ses enveloppes d'origine : avec une autre
+    # clé, ses PV deviendraient illisibles.
+    if db.query(VaultKey.id).filter(
+        VaultKey.organization_id == user.organization_id, VaultKey.reset_envelope.isnot(None),
+    ).first():
+        raise HTTPException(status_code=403, detail="La clé du coffre ne peut pas être changée sur la démo")
+    return own
+
+
+def _other_holders(user: User, db: Session) -> list[User]:
+    """Autres membres actifs qui détiennent la clé et y ont toujours droit."""
+    holders = (
+        db.query(User)
+        .join(VaultKey, VaultKey.user_id == User.id)
+        .filter(
+            VaultKey.organization_id == user.organization_id,
+            User.organization_id == user.organization_id,
+            User.id != user.id,
+            User.is_active == True,  # noqa: E712
+        )
+        .order_by(User.last_name, User.first_name)
+        .all()
+    )
+    return [u for u in holders if vault_eligible(u)]
+
+
+def _encrypted_sections(org_id: int, db: Session) -> list[MinuteSection]:
+    return (
+        db.query(MinuteSection)
+        .join(Minute, MinuteSection.minute_id == Minute.id)
+        .filter(Minute.organization_id == org_id, MinuteSection.nonce.isnot(None))
+        .order_by(MinuteSection.minute_id, MinuteSection.position)
+        .all()
+    )
+
+
+@router.get("/api/vault/rotation", response_model=RotationMaterial)
+def get_rotation_material(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Tout ce qu'il faut rechiffrer pour changer la clé du coffre (bureau)."""
+    own = _rotation_key(current_user, db)
+    return {
+        "dek_version": own.dek_version,
+        "sections": [
+            {
+                "id": s.id,
+                "minute_id": s.minute_id,
+                "meeting_title": s.minute.meeting.title if s.minute.meeting else None,
+                "content": base64.b64encode(s.content).decode("ascii"),
+                "nonce": base64.b64encode(s.nonce).decode("ascii"),
+            }
+            for s in _encrypted_sections(current_user.organization_id, db)
+        ],
+        "members": [{"user_id": u.id, "full_name": u.full_name} for u in _other_holders(current_user, db)],
+        "pending_invitations": db.query(VaultKey)
+        .join(Invitation, VaultKey.invitation_id == Invitation.id)
+        .filter(VaultKey.organization_id == current_user.organization_id, Invitation.is_used == False)  # noqa: E712
+        .count(),
+    }
+
+
+@router.post("/api/vault/rotation", response_model=VaultStatusResponse)
+def rotate_vault_key(
+    body: RotateVaultRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Remplace la clé du coffre : PV rechiffrés et nouvelles enveloppes, en
+    une transaction. 409 si un PV ou un accès a changé depuis la préparation."""
+    org_id = current_user.organization_id
+    _rotation_key(current_user, db)
+    lock_vault(db, org_id)
+    if current_dek_version(db, org_id) != body.dek_version:
+        raise key_changed()
+
+    changed = HTTPException(
+        status_code=409,
+        detail="Un PV ou un accès au coffre a changé pendant l'opération. Rien n'a été modifié : recommencez.",
+    )
+    members = {m.user_id: m for m in body.members}
+    if len(members) != len(body.members) or set(members) != {u.id for u in _other_holders(current_user, db)}:
+        raise changed
+
+    sections = _encrypted_sections(org_id, db)
+    sent = {s.id: s for s in body.sections}
+    if len(sent) != len(body.sections) or set(sent) != {s.id for s in sections}:
+        raise changed
+    for section in sections:
+        new = sent[section.id]
+        try:
+            previous = base64.b64decode(new.previous_nonce, validate=True)
+            content = base64.b64decode(new.content, validate=True)
+            nonce = base64.b64decode(new.nonce, validate=True)
+            digest = base64.b64decode(new.content_digest, validate=True)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Section rechiffrée : base64 invalide")
+        if previous != section.nonce:
+            raise changed
+        # AES-GCM conserve la longueur : un contenu tronqué est détecté ici.
+        if len(content) != len(section.content) or len(nonce) != 12 or len(digest) != 32 or nonce == previous:
+            raise HTTPException(status_code=400, detail="Section rechiffrée invalide : rien n'a été modifié")
+        section.content = content
+        section.nonce = nonce
+        section.content_digest = digest
+
+    version = body.dek_version + 1
+    # updated_at est repris tel quel : le texte des PV n'a pas changé.
+    db.query(Minute).filter(Minute.organization_id == org_id, Minute.is_encrypted == True).update(  # noqa: E712
+        {Minute.dek_version: version, Minute.updated_at: Minute.updated_at}, synchronize_session=False,
+    )
+
+    # Tous les anciens accès tombent : membres retirés, invitations, clés de récupération.
+    for old in db.query(VaultKey).filter(VaultKey.organization_id == org_id).all():
+        db.delete(old)
+    db.flush()
+    db.add(VaultKey(
+        organization_id=org_id,
+        user_id=current_user.id,
+        dek_version=version,
+        recovery_wrapped_dek=base64.b64decode(body.recovery_key.wrapped_dek),
+        recovery_nonce=base64.b64decode(body.recovery_key.nonce),
+        recovery_kdf_salt=base64.b64decode(body.recovery_key.kdf_salt),
+        recovery_kdf_params=body.recovery_key.kdf_params,
+        **_envelope_columns(body.own_key),
+    ))
+    for user_id, envelope in members.items():
+        db.add(VaultKey(
+            organization_id=org_id, user_id=user_id, dek_version=version, **_envelope_columns(envelope),
+        ))
+    db.commit()
+    return VaultStatusResponse(enabled=True, has_key=True, dek_version=version, recovery_enabled=True)
 
 
 # ── GET /api/vault/status ──────────────────────────────────────────
@@ -435,6 +604,8 @@ def set_recovery_key(
     vk = _own_key(current_user, db)
     if not vk:
         raise HTTPException(status_code=404, detail="Vous n'avez pas de clé pour le coffre de cette organisation")
+
+    require_current_dek(db, current_user.organization_id, body.dek_version)
 
     vk.recovery_wrapped_dek = wrapped
     vk.recovery_nonce = nonce

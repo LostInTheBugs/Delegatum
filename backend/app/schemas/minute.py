@@ -19,6 +19,7 @@ class MinuteResponse(BaseModel):
     meeting_id: int
     status: str
     is_encrypted: bool = False
+    dek_version: int | None = None
     created_by_id: int
     created_by_name: str | None = None
     validated_by_id: int | None = None
@@ -33,10 +34,12 @@ class MinuteResponse(BaseModel):
 
 class CreateMinuteRequest(BaseModel):
     sections: list[SectionSchema]
+    dek_version: int | None = None  # version de la clé du coffre utilisée
 
 
 class UpdateSectionsRequest(BaseModel):
     sections: list[SectionSchema]
+    dek_version: int | None = None
 
 
 class PreviewSectionSchema(BaseModel):

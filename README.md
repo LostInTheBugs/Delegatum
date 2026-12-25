@@ -8,7 +8,7 @@ Management tool for **staff delegations** in Luxembourg, inspired by the Labour 
 
 🌍 Français : [README.fr.md](README.fr.md) · Deutsch : [README.de.md](README.de.md) · Lëtzebuergesch : [README.lb.md](README.lb.md)
 
-Current version: **2026.12.003** — [See GitHub releases](https://github.com/LostInTheBugs/Delegatum/releases)
+Current version: **2026.12.004** — [See GitHub releases](https://github.com/LostInTheBugs/Delegatum/releases)
 
 ## Features
 
@@ -18,7 +18,7 @@ Current version: **2026.12.003** — [See GitHub releases](https://github.com/Lo
 - ⏱️ **My hours**: mandate hours tracking with legal weekly credit (Art. L.415-5), **CSV export** (own hours or whole delegation for the board)
 - 🔐 **Authentication**: JWT, math CAPTCHA, TOTP MFA with backup codes (mandatory for admins and the board), multi-language (FR/EN/DE/PT/**LB 🇱🇺**)
 - 📝 **Minutes (PV)**: sectioned minutes (internal / shared-with-management), draft & validated statuses, direction preview, **archive library with search**
-- 🔐 **Vault (coffre)**: client-side AES-256-GCM encryption, Argon2id-wrapped DEK, auto-lock on inactivity — plaintext never leaves the browser, **recovery key** (one-time display, unlocks + resets password without data loss)
+- 🔐 **Vault (coffre)**: client-side AES-256-GCM encryption, Argon2id-wrapped DEK, auto-lock on inactivity — plaintext never leaves the browser, **vault key change** (re-encrypts all minutes in the browser), **recovery key** (one-time display, unlocks + resets password without data loss)
 - 👁️ **Direction preview + PDF**: management-only projection of shared sections, decrypted in-browser, PDF export
 - 📧 **Notifications**: convocations, validated-minutes alerts, member invitations, meeting reminders — configured by the delegation admin, no external infrastructure required:
   - **`.eml` files** (no SMTP access needed — download individually or as a batch)

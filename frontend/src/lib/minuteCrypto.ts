@@ -21,6 +21,7 @@ import {
   decryptSection,
   sectionDigest,
   getSessionDEK,
+  getSessionDEKVersion,
   type EncryptedSection,
 } from "./vault";
 import type {
@@ -63,6 +64,10 @@ export interface ResolvedSection {
     content: string; // base64 ciphertext
     nonce: string; // base64 nonce
     content_digest: string; // base64 HMAC
+    /** Version de la clé du coffre qui a servi à chiffrer (absente : 1). */
+    dekVersion?: number;
+    /** Vrai si le clair n'a pas pu être lu (coffre verrouillé au chargement). */
+    unread?: boolean;
   } | null;
   /** Plaintext at load time — compared on save to decide re-encryption. */
   _originalPlaintext: string;
@@ -133,6 +138,7 @@ function getDekOrThrow(): Uint8Array {
  */
 export async function decryptSectionsForDisplay(
   apiSections: ApiSection[],
+  dekVersion?: number | null,
 ): Promise<ResolvedSection[]> {
   const dek = getSessionDEK();
 
@@ -152,6 +158,8 @@ export async function decryptSectionsForDisplay(
           content: sec.content,
           nonce: sec.nonce!,
           content_digest: sec.content_digest || "",
+          dekVersion: dekVersion ?? 1,
+          unread: true,
         };
       } else {
         // Decrypt
@@ -163,6 +171,7 @@ export async function decryptSectionsForDisplay(
           content: sec.content,
           nonce: sec.nonce!,
           content_digest: sec.content_digest || "",
+          dekVersion: dekVersion ?? 1,
         };
       }
     } else {
@@ -219,8 +228,11 @@ export async function prepareSectionsForSave(
 
   for (const sec of sections) {
     if (sec._encrypted && dek) {
-      // Encrypted section — compare with original
-      if (sec.content === sec._originalPlaintext) {
+      // Encrypted section — compare with original. Après un changement de la
+      // clé du coffre, l'ancien chiffré serait illisible : on rechiffre.
+      const sameKey = (sec._encrypted.dekVersion ?? 1) === (getSessionDEKVersion() ?? 1);
+      if (!sameKey && sec._encrypted.unread) throw new VaultLockedError();
+      if (sameKey && sec.content === sec._originalPlaintext) {
         // Unchanged → reuse existing envelope
         results.push({
           position: sec.position,
