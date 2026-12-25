@@ -1,7 +1,7 @@
 {
   "name": "delegatum-frontend",
   "private": true,
-  "version": "2026.12.006",
+  "version": "2026.12.007",
   "type": "module",
   "scripts": {
     "dev": "vite",

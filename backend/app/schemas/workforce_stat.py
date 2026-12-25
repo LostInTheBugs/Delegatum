@@ -6,8 +6,8 @@ from pydantic import BaseModel, Field, field_validator
 
 class WorkforceStatBase(BaseModel):
     semester: str = Field(..., description="Semestre, ex. 2026-1 (S1) / 2026-2 (S2)")
-    male_count: int = Field(..., ge=0)
-    female_count: int = Field(..., ge=0)
+    male_count: int = Field(..., ge=0, le=10_000_000)
+    female_count: int = Field(..., ge=0, le=10_000_000)
 
     @field_validator("semester")
     @classmethod
@@ -27,8 +27,8 @@ class WorkforceStatCreate(WorkforceStatBase):
 
 
 class WorkforceStatUpdate(BaseModel):
-    male_count: Optional[int] = Field(None, ge=0)
-    female_count: Optional[int] = Field(None, ge=0)
+    male_count: Optional[int] = Field(None, ge=0, le=10_000_000)
+    female_count: Optional[int] = Field(None, ge=0, le=10_000_000)
 
 
 class WorkforceStatRead(WorkforceStatBase):

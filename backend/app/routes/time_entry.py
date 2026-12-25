@@ -1,10 +1,11 @@
 from datetime import datetime
 import csv
 import io
+import re
 
 from fastapi import APIRouter, Depends, HTTPException, status, Query, Response
 from sqlalchemy.orm import Session
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.core.database import get_db
 from app.core.deps import get_current_user, require_access
@@ -23,6 +24,17 @@ def _is_bureau(user: User) -> bool:
     )
 
 
+def _month_range(month: str) -> tuple[datetime, datetime]:
+    """« AAAA-MM » → début du mois et début du suivant. 422 si invalide."""
+    if re.fullmatch(r"[0-9]{4}-[0-9]{2}", month):
+        try:
+            year, number = int(month[:4]), int(month[5:])
+            return datetime(year, number, 1), datetime(year + number // 12, number % 12 + 1, 1)
+        except ValueError:
+            pass
+    raise HTTPException(status_code=422, detail="Format de mois attendu : YYYY-MM")
+
+
 def monthly_credit_from_weekly(weekly: float | None, days_in_month: int) -> float | None:
     """Crédit collectif d'un mois = crédit hebdomadaire L.415-5 × (jours / 7), arrondi à 0,5 h."""
     if weekly is None:
@@ -32,7 +44,7 @@ def monthly_credit_from_weekly(weekly: float | None, days_in_month: int) -> floa
 
 class CreateTimeEntryRequest(BaseModel):
     date: str  # ISO date
-    hours: float
+    hours: float = Field(allow_inf_nan=False)
     description: str | None = None
     category: str = "administratif"
 
@@ -84,16 +96,8 @@ def list_entries(
 ):
     q = db.query(TimeEntry).filter(TimeEntry.user_id == current_user.id).order_by(TimeEntry.date.desc())
     if month:
-        try:
-            y, m = month.split("-")
-            start = datetime(int(y), int(m), 1)
-            if int(m) == 12:
-                end = datetime(int(y) + 1, 1, 1)
-            else:
-                end = datetime(int(y), int(m) + 1, 1)
-            q = q.filter(TimeEntry.date >= start, TimeEntry.date < end)
-        except (ValueError, IndexError):
-            pass
+        start, end = _month_range(month)
+        q = q.filter(TimeEntry.date >= start, TimeEntry.date < end)
     entries = q.all()
     return [_entry_to_response(e) for e in entries]
 
@@ -114,13 +118,8 @@ def export_csv(
         q = q.filter(TimeEntry.user_id == current_user.id)
 
     if month:
-        try:
-            y, m = month.split("-")
-            start = datetime(int(y), int(m), 1)
-            end = datetime(int(y) + 1, 1, 1) if int(m) == 12 else datetime(int(y), int(m) + 1, 1)
-            q = q.filter(TimeEntry.date >= start, TimeEntry.date < end)
-        except (ValueError, IndexError):
-            raise HTTPException(status_code=422, detail="Format de mois attendu : YYYY-MM")
+        start, end = _month_range(month)
+        q = q.filter(TimeEntry.date >= start, TimeEntry.date < end)
 
     entries = q.all()
     is_global = _is_bureau(current_user)
@@ -202,12 +201,7 @@ def monthly_summary(
     if not month:
         now = datetime.now()
         month = now.strftime("%Y-%m")
-    y, m = month.split("-")
-    start = datetime(int(y), int(m), 1)
-    if int(m) == 12:
-        end = datetime(int(y) + 1, 1, 1)
-    else:
-        end = datetime(int(y), int(m) + 1, 1)
+    start, end = _month_range(month)
 
     total = db.query(TimeEntry).filter(
         TimeEntry.user_id == current_user.id,

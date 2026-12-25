@@ -2,6 +2,18 @@
 
 All notable changes to this project are documented in this file.
 
+## [2026.12.007] — 2026-12-25
+
+### 🛠 Correctifs
+- **Date de fin de mandat** — l'enregistrer dans « Mon organisation » provoquait une erreur 500, puis empêchait tous les membres d'ouvrir l'application. La date est maintenant enregistrée et affichée.
+- **Saisies invalides** — une date, un mois, un nombre ou un email incorrect donne un message lisible au lieu d'une erreur 500. Un test automatique envoie des valeurs invalides dans chaque champ de toutes les routes de l'API.
+- **Date d'accès d'un compte extérieur** — une date sans heure est acceptée ; une date avec fuseau horaire est convertie en UTC.
+- **Mon profil** — un nom vide ou un email invalide est refusé.
+- **API** — pour une saisie refusée (422), `detail` est maintenant un texte ; la liste des erreurs est dans `errors`.
+
+### 🔒 Sécurité
+- **Messages d'erreur** — une saisie refusée n'est plus renvoyée dans la réponse : elle pouvait contenir un mot de passe.
+
 ## [2026.12.006] — 2026-12-25
 
 ### 🛠 Correctifs

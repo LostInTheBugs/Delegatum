@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 
 /** Version locale (synchronisée avec le footer / les releases). */
-const LOCAL_VERSION = '2026.12.006'
+const LOCAL_VERSION = '2026.12.007'
 
 function cmpVersions(a: string, b: string): number {
   const clean = (v: string) => v.replace(/^v/, '')

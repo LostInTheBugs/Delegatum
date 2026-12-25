@@ -91,7 +91,7 @@ class ShareLinkCreate(BaseModel):
     # `wrapped` est une clé propre à ce lien, jamais la clé du coffre.
     envelope: str = Field(min_length=10)
     sections: list[SharedSection] = Field(min_length=1)
-    expires_days: Optional[int] = Field(default=14, ge=1, le=90)
+    expires_days: int = Field(default=14, ge=1, le=90)
 
 
 class ShareLinkCreateResponse(BaseModel):
