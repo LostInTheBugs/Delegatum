@@ -9,6 +9,7 @@ class CreateVaultRequest(BaseModel):
     nonce: str         # base64-encoded 12-byte nonce
     kdf_salt: str      # base64-encoded 16-byte KDF salt
     kdf_params: str    # JSON string: {"algo":"argon2id","m":65536,"t":3,"p":1}
+    dek_version: int | None = None  # version de la DEK enveloppée (absente : 1)
 
     @field_validator("wrapped_dek")
     @classmethod
@@ -52,6 +53,7 @@ class ReplaceKeyRequest(BaseModel):
     nonce: str
     kdf_salt: str
     kdf_params: str
+    dek_version: int | None = None
 
     @field_validator("wrapped_dek")
     @classmethod
@@ -123,3 +125,57 @@ class RecoveryKeyRequest(BaseModel):
     nonce: str        # base64 — 12 octets
     kdf_salt: str     # base64 — 16 octets
     kdf_params: str   # JSON — {"algo":"pbkdf2","iterations":210000,"hash":"SHA-256"}
+    dek_version: int | None = None
+
+
+class GrantKeyRequest(CreateVaultRequest):
+    # True : remplace l'accès d'un membre qui a perdu son mot de passe ou son code.
+    replace: bool = False
+
+
+# ── Changement de la clé du coffre ─────────────────────────────────
+
+
+class RotationSource(BaseModel):
+    """Section chiffrée à rechiffrer."""
+    id: int
+    minute_id: int
+    meeting_title: str | None = None
+    content: str  # base64
+    nonce: str    # base64
+
+
+class RotationMember(BaseModel):
+    user_id: int
+    full_name: str
+
+
+class RotationMaterial(BaseModel):
+    dek_version: int
+    sections: list[RotationSource]
+    members: list[RotationMember]  # autres membres à qui rendre l'accès
+    pending_invitations: int       # invitations qui perdront l'accès au coffre
+
+
+class RotatedSection(BaseModel):
+    id: int
+    previous_nonce: str  # base64 — prouve que la section n'a pas changé entre-temps
+    content: str
+    nonce: str
+    content_digest: str
+
+
+class RotatedMemberKey(CreateVaultRequest):
+    user_id: int
+
+
+class RotationRecoveryKey(CreateVaultRequest):
+    """Mêmes champs et contrôles de taille que l'enveloppe d'un membre (KDF : PBKDF2)."""
+
+
+class RotateVaultRequest(BaseModel):
+    dek_version: int  # version remplacée
+    own_key: CreateVaultRequest
+    recovery_key: RotationRecoveryKey
+    members: list[RotatedMemberKey]
+    sections: list[RotatedSection]

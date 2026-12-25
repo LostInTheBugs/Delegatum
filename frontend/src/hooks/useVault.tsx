@@ -24,6 +24,7 @@ import {
   isVaultUnlocked,
   DEFAULT_KDF_PARAMS,
 } from "../lib/vault";
+import { prepareRotation, type MemberCode } from "../lib/vaultRotation";
 import {
   recordActivity,
   shouldLock,
@@ -89,6 +90,13 @@ interface VaultContextType {
    * (PUT /api/vault/key). Vault must be unlocked.
    */
   changePassword: (newPassword: string) => Promise<void>;
+  /** Vrai après un déverrouillage par clé de récupération, jusqu'au choix d'un mot de passe. */
+  needsNewPassword: boolean;
+  /**
+   * Change la clé du coffre : rechiffre tous les PV et renvoie, à afficher une
+   * seule fois, la nouvelle clé de récupération et le code de chaque membre.
+   */
+  rotateKey: (password: string) => Promise<{ recoveryKey: string; codes: MemberCode[] }>;
 }
 
 const VaultContext = createContext<VaultContextType | null>(null);
@@ -207,7 +215,8 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     );
 
     const dek = await unwrapDEK(wrapped, nonce, password, salt, params);
-    setSessionDEK(dek);
+    setSessionDEK(dek, keyResp.dek_version);
+    setRecovered(false);
     markUnlocked();
     setDekVersion(keyResp.dek_version);
   }, []);
@@ -303,6 +312,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
   // ── recovery key ─────────────────────────────────────────────
 
   const [recoveryEnabled, setRecoveryEnabled] = useState(false);
+  const [recovered, setRecovered] = useState(false);
 
   const unlockWithRecoveryKey = useCallback(async (recoveryKey: string) => {
     const keyResp = await api.getVaultKey();
@@ -321,7 +331,8 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     const params = JSON.parse(keyResp.recovery_kdf_params);
 
     const dek = await unwrapDEKWithRecoveryKey(wrapped, recoveryKey, salt, params, nonce);
-    setSessionDEK(dek);
+    setRecovered(true);
+    setSessionDEK(dek, keyResp.dek_version);
     markUnlocked();
     setDekVersion(keyResp.dek_version);
   }, []);
@@ -357,8 +368,40 @@ export function VaultProvider({ children }: { children: ReactNode }) {
       kdf_salt: btoa(String.fromCharCode(...envelope.kdfSalt)),
       kdf_params: JSON.stringify(envelope.kdfParams),
     });
-    setDekVersion(1);
+    setRecovered(false);
   }, []);
+
+  // ── changement de la clé du coffre ────────────────────────────
+
+  const rotateKey = useCallback(async (password: string) => {
+    // Le mot de passe est vérifié en ouvrant l'enveloppe actuelle.
+    const keyResp = await api.getVaultKey();
+    const bytes = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const current = await unwrapDEK(
+      bytes(keyResp.wrapped_dek), bytes(keyResp.nonce), password,
+      bytes(keyResp.kdf_salt), JSON.parse(keyResp.kdf_params),
+    );
+    const { payload, dek, recoveryKey, codes } = await prepareRotation(
+      current, password, await api.getVaultRotation(),
+    );
+    const result = await api.rotateVaultKey(payload);
+    setSessionDEK(dek, result.dek_version ?? undefined);
+    markUnlocked();
+    setDekVersion(result.dek_version);
+    setRecoveryEnabled(true);
+    return { recoveryKey, codes };
+  }, []);
+
+  // Un autre membre du bureau a changé la clé : celle en mémoire ne sert plus.
+  useEffect(() => {
+    const onKeyChanged = () => {
+      lockVault();
+      setDekVersion(null);
+      refreshStatus();
+    };
+    window.addEventListener(api.VAULT_KEY_CHANGED, onKeyChanged);
+    return () => window.removeEventListener(api.VAULT_KEY_CHANGED, onKeyChanged);
+  }, [refreshStatus]);
 
   // ── Context value ─────────────────────────────────────────────
 
@@ -377,6 +420,8 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     setRecoveryKey,
     revokeRecoveryKey,
     changePassword,
+    rotateKey,
+    needsNewPassword: recovered && computeCurrentStatus() === "unlocked",
   };
 
   return (

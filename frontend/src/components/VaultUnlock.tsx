@@ -15,7 +15,7 @@ import { WrongPasswordError } from "../lib/vault";
  */
 export default function VaultUnlock() {
   const { t } = useT();
-  const { unlock, unlockWithRecoveryKey, changePassword, recoveryEnabled } = useVault();
+  const { unlock, unlockWithRecoveryKey, changePassword, recoveryEnabled, needsNewPassword: recovered } = useVault();
 
   const [mode, setMode] = useState<"password" | "recovery">("password");
   const [password, setPassword] = useState("");
@@ -24,7 +24,6 @@ export default function VaultUnlock() {
   const [deriving, setDeriving] = useState(false);
 
   // Après déverrouillage via la clé de récupération → proposer un nouveau mdp
-  const [recovered, setRecovered] = useState(false);
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
 
@@ -50,7 +49,6 @@ export default function VaultUnlock() {
       setDeriving(true);
       try {
         await unlockWithRecoveryKey(recoveryKey);
-        setRecovered(true);
       } catch (err: unknown) {
         setError(
           err instanceof WrongPasswordError
@@ -112,6 +110,8 @@ export default function VaultUnlock() {
             <p style={{ color: "var(--gray-600)", marginBottom: 16 }}>
               {t("vault.recovery_change_password")}
             </p>
+
+            {error && <div className="error-msg" style={{ marginBottom: 12 }}>⚠️ {error}</div>}
 
             <form onSubmit={handleNewPassword}>
               <div className="form-group">

@@ -307,12 +307,14 @@ export class WrongPasswordError extends Error {
  * so we can audit every read/write of the DEK.
  */
 let _sessionDEK: Uint8Array | null = null;
+let _sessionDEKVersion: number | null = null;
 
-export function setSessionDEK(dek: Uint8Array): void {
+export function setSessionDEK(dek: Uint8Array, version = 1): void {
   if (_sessionDEK) {
     _sessionDEK.fill(0);
   }
   _sessionDEK = dek;
+  _sessionDEKVersion = version;
 }
 
 export function getSessionDEK(): Uint8Array | null {
@@ -324,6 +326,13 @@ export function clearSessionDEK(): void {
     _sessionDEK.fill(0);
     _sessionDEK = null;
   }
+  _sessionDEKVersion = null;
+}
+
+/** Version de la clé en mémoire, null si le coffre est verrouillé. À joindre à
+ *  tout ce qui est chiffré : le serveur refuse ce qui l'est avec une ancienne clé. */
+export function getSessionDEKVersion(): number | null {
+  return _sessionDEKVersion;
 }
 
 /**

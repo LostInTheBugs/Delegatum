@@ -2,6 +2,22 @@
 
 All notable changes to this project are documented in this file.
 
+## [2026.12.004] — 2026-12-25
+
+### ✨ Ajouts
+- **Changer la clé du coffre** — un membre du bureau peut remplacer la clé dans « Mon organisation », coffre déverrouillé. Tous les PV sont rechiffrés dans son navigateur avec une nouvelle clé, puis remplacés en une seule opération : si un PV ou un accès change entre-temps, rien n'est modifié. À faire si des PV ont été partagés avec une version antérieure à 2026.12.003, ou au départ d'un membre.
+  - Chaque autre membre reçoit un nouveau code, qui remplace son mot de passe du coffre. Le membre du bureau garde son mot de passe et reçoit une nouvelle clé de récupération.
+  - Les invitations en attente et les autres clés de récupération n'ouvrent plus le coffre.
+  - Une copie des PV faite avant le changement (sauvegarde de la base comprise) reste lisible avec l'ancienne clé.
+  - Indisponible sur la démo publique, qui restaure ses accès chaque nuit.
+- **Nouveau code pour un membre** — « Donner le coffre » fonctionne aussi pour un membre qui a déjà un accès mais a perdu son mot de passe ou son code.
+
+### 🛠 Correctifs
+- **Clé de récupération à la création du coffre** — elle était créée mais jamais affichée. ⚠️ Si vous n'avez pas noté la vôtre, générez-en une dans « Mon organisation ».
+- **Nouveau mot de passe après une récupération** — le formulaire disparaissait avant de pouvoir être rempli.
+- **Page des PV** — quand le coffre se verrouille, le déverrouillage est proposé sur place. Le texte en cours de saisie est conservé.
+- **PV et accès au coffre** — le serveur refuse ce qui est chiffré avec une clé remplacée, par exemple depuis un onglet resté ouvert.
+
 ## [2026.12.003] — 2026-12-24
 
 Corrections issues de la revue complète de décembre 2026. ⚠️ Ne pas installer les versions 2026.11.015 à 2026.12.002 avec Docker : leur image ne démarre pas correctement. Passer directement à celle-ci.

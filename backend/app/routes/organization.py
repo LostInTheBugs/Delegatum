@@ -21,6 +21,7 @@ from app.core.security import (
 from app.core.captcha import validate_captcha
 from app.core.ratelimit import check_rate_limit, client_ip
 from app.models import User, UserRole, Organization, Invitation, DelegueStatus, DelegueRole, AccountType
+from app.core.vault_version import lock_vault, require_current_dek
 from app.models.vault_key import VaultKey
 from app.schemas.auth import (
     RegisterRequest,
@@ -1039,6 +1040,8 @@ def _store_invitation_vault_envelope(db, envelope: dict, invitation, current_use
 
     blobs = _validate_vault_envelope(envelope)
 
+    dek_version = require_current_dek(db, org.id, envelope.get("dek_version"))
+
     # Check no existing invitation envelope for this invitation
     existing = db.query(VaultKey).filter(VaultKey.invitation_id == invitation.id).first()
     if existing:
@@ -1051,7 +1054,7 @@ def _store_invitation_vault_envelope(db, envelope: dict, invitation, current_use
         nonce=blobs["nonce"],
         kdf_salt=blobs["kdf_salt"],
         kdf_params=blobs["kdf_params"],
-        dek_version=1,
+        dek_version=dek_version or 1,
     )
     db.add(vk)
 
@@ -1063,6 +1066,7 @@ def _handle_join_vault_envelope(db, envelope: dict, invitation, user) -> None:
     password-wrapped envelope.
     """
     blobs = _validate_vault_envelope(envelope)
+    lock_vault(db, invitation.organization_id)
 
     # Find and delete the invitation envelope
     invite_key = (
@@ -1073,8 +1077,16 @@ def _handle_join_vault_envelope(db, envelope: dict, invitation, user) -> None:
         )
         .first()
     )
-    if invite_key:
-        db.delete(invite_key)
+    if invite_key is None:
+        # Clé du coffre changée pendant l'inscription : l'enveloppe envoyée
+        # contient l'ancienne. Au nouvel essai, le compte sera créé sans coffre.
+        raise HTTPException(
+            status_code=409,
+            detail="L'accès au coffre joint à cette invitation n'est plus valable. Validez de nouveau pour créer "
+                   "votre compte, puis demandez l'accès au coffre au bureau.",
+        )
+    dek_version = invite_key.dek_version
+    db.delete(invite_key)
 
     # Store the user's new envelope
     vk = VaultKey(
@@ -1084,6 +1096,6 @@ def _handle_join_vault_envelope(db, envelope: dict, invitation, user) -> None:
         nonce=blobs["nonce"],
         kdf_salt=blobs["kdf_salt"],
         kdf_params=blobs["kdf_params"],
-        dek_version=1,
+        dek_version=dek_version,
     )
     db.add(vk)

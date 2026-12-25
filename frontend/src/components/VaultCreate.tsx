@@ -8,7 +8,7 @@ import { useT } from "../i18n/I18nContext";
  * Only renders for bureau members when vault is disabled.
  * Shows a mandatory warning checkbox before activation.
  */
-export default function VaultCreate() {
+export default function VaultCreate({ onCreating }: { onCreating: () => void }) {
   const { t } = useT();
   const { createVault, setRecoveryKey } = useVault();
   const [password, setPassword] = useState("");
@@ -24,6 +24,7 @@ export default function VaultCreate() {
     if (!password || !confirmed) return;
 
     setLoading(true);
+    onCreating();
     try {
       await createVault(password);
       // Génère immédiatement une clé de récupération (affichée une seule fois)

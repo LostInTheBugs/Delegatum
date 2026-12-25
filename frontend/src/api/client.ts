@@ -1,3 +1,6 @@
+import { getSessionDEKVersion } from '../lib/vault'
+import type { RotationMaterial, RotationPayload } from '../lib/vaultRotation'
+
 export const API_BASE = '/api'
 
 interface UserResponse {
@@ -77,6 +80,13 @@ export class ApiError extends Error {
   }
 }
 
+/** Émis quand le serveur refuse un envoi chiffré avec une ancienne clé du coffre. */
+export const VAULT_KEY_CHANGED = 'vault-key-changed'
+
+export function noticeVaultKeyChange(res: Response): void {
+  if (res.headers.get('X-Vault-Key-Changed')) window.dispatchEvent(new Event(VAULT_KEY_CHANGED))
+}
+
 async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
   const token = localStorage.getItem('token')
   const headers: Record<string, string> = {
@@ -86,6 +96,7 @@ async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
   if (token) headers['Authorization'] = `Bearer ${token}`
   const res = await fetch(`${API_BASE}${url}`, { ...options, headers })
   if (!res.ok) {
+    noticeVaultKeyChange(res)
     const body = await res.json().catch(() => ({}))
     throw new ApiError(body.detail || `Erreur ${res.status}`, res.status)
   }
@@ -618,6 +629,11 @@ interface VaultEnvelope {
   kdf_params: string    // JSON
 }
 
+/** Les enveloppes contiennent la clé en mémoire : on annonce sa version. */
+function withDekVersion<T extends object>(envelope: T): T & { dek_version: number | null } {
+  return { ...envelope, dek_version: getSessionDEKVersion() }
+}
+
 export function createVault(envelope: VaultEnvelope): Promise<VaultKeyResponse> {
   return request('/vault', { method: 'POST', body: JSON.stringify(envelope) })
 }
@@ -627,7 +643,7 @@ export function getVaultKey(): Promise<VaultKeyResponse> {
 }
 
 export function replaceVaultKey(envelope: VaultEnvelope): Promise<VaultKeyResponse> {
-  return request('/vault/key', { method: 'PUT', body: JSON.stringify(envelope) })
+  return request('/vault/key', { method: 'PUT', body: JSON.stringify(withDekVersion(envelope)) })
 }
 
 export function getVaultStatus(): Promise<VaultStatusResponse> {
@@ -635,7 +651,7 @@ export function getVaultStatus(): Promise<VaultStatusResponse> {
 }
 
 export function setVaultRecoveryKey(envelope: RecoveryEnvelope): Promise<VaultKeyResponse> {
-  return request('/vault/recovery-key', { method: 'PUT', body: JSON.stringify(envelope) })
+  return request('/vault/recovery-key', { method: 'PUT', body: JSON.stringify(withDekVersion(envelope)) })
 }
 
 export function deleteVaultRecoveryKey(): Promise<VaultStatusResponse> {
@@ -643,12 +659,21 @@ export function deleteVaultRecoveryKey(): Promise<VaultStatusResponse> {
 }
 
 export function attachInvitationEnvelope(invitationId: number, envelope: VaultEnvelope): Promise<VaultKeyResponse> {
-  return request(`/invitations/${invitationId}/vault-envelope`, { method: 'POST', body: JSON.stringify(envelope) })
+  return request(`/invitations/${invitationId}/vault-envelope`, post(withDekVersion(envelope)))
 }
 
-/** Donne le coffre à un membre arrivé sans clé (enveloppe sous un code à lui transmettre). */
-export function grantMemberVaultKey(userId: number, envelope: VaultEnvelope): Promise<{ granted: boolean }> {
-  return request(`/vault/members/${userId}/key`, post(envelope))
+/** Donne le coffre à un membre (enveloppe sous un code à lui transmettre).
+ *  409 s'il y a déjà accès, sauf avec `replace` (mot de passe ou code perdu). */
+export function grantMemberVaultKey(userId: number, envelope: VaultEnvelope, replace = false): Promise<{ granted: boolean }> {
+  return request(`/vault/members/${userId}/key`, post({ ...withDekVersion(envelope), replace }))
+}
+
+export function getVaultRotation(): Promise<RotationMaterial> {
+  return request('/vault/rotation')
+}
+
+export function rotateVaultKey(payload: RotationPayload): Promise<VaultStatusResponse> {
+  return request('/vault/rotation', post(payload))
 }
 
 export function getJoinVaultEnvelope(code: string, email: string): Promise<VaultKeyResponse> {
