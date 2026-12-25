@@ -35,7 +35,7 @@ Both shapes store the same kinds of data:
 
 ## 3. Adversaries
 
-1. **External attacker on a public deployment** — credential stuffing, token theft, exploit attempts. Mitigations: HTTPS only, math CAPTCHA on auth endpoints, TOTP MFA (mandatory for administrators and the board since 2026.12.002, optional for other accounts; 10 single-use backup codes, stored hashed), bcrypt (cost 12) with an explicit 72-byte cap, JWT `jti` revocation (logout / member removal / admin revoke), rate limiting at the app layer (per IP and per account) + Traefik/Cloudflare layer.
+1. **External attacker on a public deployment** — credential stuffing, token theft, exploit attempts. Mitigations: HTTPS only, math CAPTCHA on auth endpoints, TOTP MFA (mandatory for administrators and the board since 2026.12.002, optional for other accounts; 10 single-use backup codes, stored hashed), bcrypt (cost 12) with an explicit 72-byte cap, JWT `jti` revocation (logout / password change / member removal / admin revoke), rate limiting at the app layer (per IP and per account) + Traefik/Cloudflare layer.
 2. **Hosting administrator / employer** (the sharpest adversary in this context — the employer frequently hosts the delegation's tool). Capabilities and limits:
    - *Can* read everything stored, including the safety register contents and metadata (who countersigned what, when people logged in).
    - *Can* recompute the SHA-256 chain after altering register rows → **but the previously emailed/timestamped seals expose the falsification window** (any seal older than the alteration will not match the recomputed chain).

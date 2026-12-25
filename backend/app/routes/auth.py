@@ -30,6 +30,8 @@ security = HTTPBearer()
 
 # Mots de passe erronés pour un même compte, toutes adresses confondues
 LOGIN_ACCOUNT_MAX_FAILURES = 30
+# Anciens mots de passe erronés lors d'un changement, par compte et par quart d'heure
+PASSWORD_CHANGE_MAX_FAILURES = 10
 
 
 def _fresh_token(user: User) -> str:
@@ -297,25 +299,36 @@ def me(user: User = Depends(get_current_user)):
 
 # ── PASSWORD CHANGE ────────────────────────────────────────────────
 
-@router.put("/password")
+@router.put("/password", response_model=TokenResponse)
 def change_password(
     body: dict,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    """Change le mot de passe et ferme toutes les autres sessions du compte.
+
+    Le jeton renvoyé remplace celui de l'appelant, qui n'est plus valable."""
     old_password = body.get("old_password")
     new_password = body.get("new_password")
-    if not old_password or not new_password:
+    if not (isinstance(old_password, str) and old_password and isinstance(new_password, str) and new_password):
         raise HTTPException(status_code=400, detail="Ancien et nouveau mot de passe requis")
     if len(new_password) < 8:
         raise HTTPException(status_code=400, detail="Le mot de passe doit contenir au moins 8 caractères")
     if len(new_password.encode("utf-8")) > 72:
         raise HTTPException(status_code=400, detail="Le mot de passe est trop long (72 octets maximum)")
+    # Une session volée ne doit pas permettre de deviner le mot de passe
+    failures_key = f"password-change:{current_user.id}"
+    if is_rate_limited(failures_key, PASSWORD_CHANGE_MAX_FAILURES, 900):
+        raise HTTPException(status_code=429, detail="Trop de tentatives. Réessayez dans quelques minutes.")
     if not verify_password(old_password, current_user.password_hash):
+        check_rate_limit(failures_key, PASSWORD_CHANGE_MAX_FAILURES, 900)
         raise HTTPException(status_code=401, detail="Ancien mot de passe incorrect")
+    clear_rate_limit(failures_key)
     current_user.password_hash = hash_password(new_password)
+    current_user.token_version = (current_user.token_version or 0) + 1
     db.commit()
-    return {"status": "ok"}
+    return TokenResponse(access_token=_fresh_token(current_user),
+                         mfa_setup_required=mfa_setup_required(current_user))
 
 
 # ── PROFILE UPDATE ─────────────────────────────────────────────────

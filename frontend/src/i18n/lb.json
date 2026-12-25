@@ -669,5 +669,6 @@
   "vault.rotate_copied": "Kopéiert",
   "vault.rotate_noted": "Ech hunn alles opgeschriwwen",
   "vault.rotate_unreadable": "De Protokoll vun der Reunioun « {title} » ass mam aktuelle Schlëssel net liesbar. Näischt gouf geännert.",
-  "org.vault_regrant_confirm": "{name} huet schonn Zougang zum Tresor. En neie Code maachen? Hien ersetzt d'Passwuert vum Tresor."
+  "org.vault_regrant_confirm": "{name} huet schonn Zougang zum Tresor. En neie Code maachen? Hien ersetzt d'Passwuert vum Tresor.",
+  "settings.password_changed": "Passwuert geännert. Är aner Sessioune goufen zougemaach."
 }

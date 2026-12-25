@@ -669,5 +669,6 @@
   "vault.rotate_copied": "Copiado",
   "vault.rotate_noted": "Anotei tudo",
   "vault.rotate_unreadable": "A ata da reunião «{title}» não pode ser lida com a chave atual. Nada foi alterado.",
-  "org.vault_regrant_confirm": "{name} já tem acesso ao cofre. Criar um novo código? Substituirá a palavra-passe do cofre."
+  "org.vault_regrant_confirm": "{name} já tem acesso ao cofre. Criar um novo código? Substituirá a palavra-passe do cofre.",
+  "settings.password_changed": "Palavra-passe alterada. As suas outras sessões foram encerradas."
 }

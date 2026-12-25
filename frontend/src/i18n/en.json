@@ -669,5 +669,6 @@
   "vault.rotate_copied": "Copied",
   "vault.rotate_noted": "I have noted everything",
   "vault.rotate_unreadable": "The minutes of the meeting “{title}” cannot be read with the current key. Nothing was changed.",
-  "org.vault_regrant_confirm": "{name} already has vault access. Create a new code? It will replace their vault password."
+  "org.vault_regrant_confirm": "{name} already has vault access. Create a new code? It will replace their vault password.",
+  "settings.password_changed": "Password changed. Your other sessions have been closed."
 }

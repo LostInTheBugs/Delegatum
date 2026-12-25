@@ -669,5 +669,6 @@
   "vault.rotate_copied": "Kopiert",
   "vault.rotate_noted": "Ich habe alles notiert",
   "vault.rotate_unreadable": "Das Protokoll der Sitzung „{title}“ ist mit dem aktuellen Schlüssel nicht lesbar. Es wurde nichts geändert.",
-  "org.vault_regrant_confirm": "{name} hat bereits Zugang zum Tresor. Einen neuen Code erstellen? Er ersetzt das Tresorpasswort."
+  "org.vault_regrant_confirm": "{name} hat bereits Zugang zum Tresor. Einen neuen Code erstellen? Er ersetzt das Tresorpasswort.",
+  "settings.password_changed": "Passwort geändert. Ihre anderen Sitzungen wurden beendet."
 }

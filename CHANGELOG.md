@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented in this file.
 
+## [2026.12.005] — 2026-12-25
+
+### 🔒 Sécurité
+- **Changement de mot de passe** — toutes les autres sessions du compte sont fermées, sur tous les appareils. La session qui fait le changement reste ouverte. Auparavant, une session déjà ouverte restait valable jusqu'à son expiration (24 h par défaut).
+- **Ancien mot de passe** — 10 essais erronés au plus par quart d'heure et par compte lors d'un changement.
+- **Démo** — la remise à zéro quotidienne ferme aussi les sessions ouvertes.
+
+### 🛠 Correctifs
+- **Mon profil** — le formulaire n'est plus vide après un rechargement de la page.
+
 ## [2026.12.004] — 2026-12-25
 
 ### ✨ Ajouts
