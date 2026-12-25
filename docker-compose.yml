@@ -4,7 +4,7 @@ services:
       context: ./backend
       dockerfile: Dockerfile
       args:
-        VERSION: ${VERSION:-2026.12.004}
+        VERSION: ${VERSION:-2026.12.005}
     container_name: sd-backend
     restart: unless-stopped
     environment:
@@ -51,7 +51,7 @@ services:
       context: ./frontend
       dockerfile: Dockerfile
       args:
-        VERSION: ${VERSION:-2026.12.004}
+        VERSION: ${VERSION:-2026.12.005}
     container_name: sd-frontend
     restart: unless-stopped
     depends_on:

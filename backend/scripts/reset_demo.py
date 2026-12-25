@@ -5,7 +5,7 @@ coffre), tout revient à l'état de départ le matin suivant.
 
 Fait (pour l'organisation de slug "demo" uniquement — ne touche JAMAIS aux
 autres orgs) :
-1. Tous les mots de passe des comptes → demo123456
+1. Tous les mots de passe des comptes → demo123456, sessions fermées
 2. TOTP désactivé (secret effacé, compteurs d'échec remis à zéro)
 3. Coffre : restaure l'enveloppe d'origine de CHAQUE VaultKey de l'org
    (wrapped_dek + nonce + kdf_salt + kdf_params) → le coffre se redéverrouille
@@ -80,6 +80,8 @@ def main() -> int:
             u.totp_secret = None
             u.totp_failed_attempts = 0
             u.totp_locked_until = None
+            # Ferme les sessions ouvertes par les visiteurs de la veille
+            u.token_version = (u.token_version or 0) + 1
 
         # 3. Coffre : restaurer/capturer les enveloppes
         keys = db.query(VaultKey).filter(VaultKey.organization_id == org.id).all()

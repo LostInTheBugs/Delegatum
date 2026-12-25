@@ -43,11 +43,21 @@ interface AuthState { user: User | null; organization: Organization | null; toke
 
 interface AuthContextType extends AuthState {
   setAuth: (token: string, user: User, org: Organization) => void
+  /** Remplace le jeton du compte connecté (changement de mot de passe). */
+  setToken: (token: string) => void
   logout: () => void; fetchDashboard: () => Promise<void>
   loading: boolean; error: string | null; setError: (msg: string | null) => void
 }
 
 const AuthContext = createContext<AuthContextType | null>(null)
+
+/** Identifiant du compte dans un jeton, ou null s'il est illisible. */
+export function tokenSubject(token: string | null): string | null {
+  try {
+    const payload = token!.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')
+    return JSON.parse(atob(payload)).sub ?? null
+  } catch { return null }
+}
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AuthState>(() => {
@@ -61,6 +71,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const setAuth = useCallback((token: string, user: User, org: Organization) => {
     localStorage.setItem('token', token)
     setState({ token, user, organization: org })
+  }, [])
+
+  const setToken = useCallback((token: string) => {
+    localStorage.setItem('token', token)
+    setState(s => ({ ...s, token }))
+  }, [])
+
+  // Mot de passe changé dans un autre onglet : l'ancien jeton n'est plus
+  // valable, cet onglet reprend le nouveau (même compte uniquement).
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== 'token' || !e.newValue) return
+      const next = e.newValue
+      setState(s => s.token && tokenSubject(s.token) === tokenSubject(next) ? { ...s, token: next } : s)
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
   }, [])
 
   const logout = useCallback(() => {
@@ -90,7 +117,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   return (
-    <AuthContext.Provider value={{ ...state, setAuth, logout, fetchDashboard, loading, error, setError }}>
+    <AuthContext.Provider value={{ ...state, setAuth, setToken, logout, fetchDashboard, loading, error, setError }}>
       {children}
     </AuthContext.Provider>
   )

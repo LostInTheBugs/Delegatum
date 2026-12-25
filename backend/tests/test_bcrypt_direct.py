@@ -67,7 +67,7 @@ def test_change_password_accepts_exactly_72_bytes(client, org_with_users):
     r2 = client.put(
         "/api/auth/password",
         json={"old_password": "c" * 72, "new_password": "test123456"},
-        headers={"Authorization": f"Bearer {tok}"},
+        headers={"Authorization": f"Bearer {r.json()['access_token']}"},
     )
     assert r2.status_code == 200
 

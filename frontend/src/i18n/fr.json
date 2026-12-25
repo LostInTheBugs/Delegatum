@@ -669,5 +669,6 @@
   "vault.rotate_copied": "Copié",
   "vault.rotate_noted": "J'ai tout noté",
   "vault.rotate_unreadable": "Le PV de la réunion « {title} » est illisible avec la clé actuelle. Rien n'a été modifié.",
-  "org.vault_regrant_confirm": "{name} a déjà accès au coffre. Créer un nouveau code ? Il remplacera son mot de passe du coffre."
+  "org.vault_regrant_confirm": "{name} a déjà accès au coffre. Créer un nouveau code ? Il remplacera son mot de passe du coffre.",
+  "settings.password_changed": "Mot de passe changé. Vos autres sessions ont été fermées."
 }

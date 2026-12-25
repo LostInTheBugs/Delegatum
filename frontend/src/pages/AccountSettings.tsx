@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { useAuth } from '../hooks/useAuth'
 import { useT, LANGS, type Lang } from '../i18n/I18nContext'
 import NavBar from '../components/NavBar'
@@ -6,12 +6,20 @@ import MfaSection from '../components/MfaSection'
 
 export default function AccountSettings() {
   const { t, lang, setLang } = useT()
-  const { user, setAuth, organization, token } = useAuth()
+  const { user, setAuth, setToken, organization, token } = useAuth()
 
   const [firstName, setFirstName] = useState(user?.first_name || '')
   const [lastName, setLastName] = useState(user?.last_name || '')
   const [email, setEmail] = useState(user?.email || '')
   const [avatarUrl, setAvatarUrl] = useState(user?.avatar_url || '')
+
+  // Après un rechargement, le compte arrive une fois la page déjà affichée
+  useEffect(() => {
+    if (!user) return
+    setFirstName(user.first_name); setLastName(user.last_name)
+    setEmail(user.email); setAvatarUrl(user.avatar_url || '')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id])
 
   const [oldPass, setOldPass] = useState('')
   const [newPass, setNewPass] = useState('')
@@ -39,7 +47,9 @@ export default function AccountSettings() {
     try {
       const res = await fetch('/api/auth/password', { method: 'PUT', headers, body: JSON.stringify({ old_password: oldPass, new_password: newPass }) })
       if (!res.ok) throw new Error((await res.json()).detail)
-      setMsg('Mot de passe changé ✅'); setOldPass(''); setNewPass('')
+      // Les autres sessions sont fermées : celle-ci continue avec un nouveau jeton.
+      setToken((await res.json()).access_token)
+      setMsg(`${t('settings.password_changed')} ✅`); setOldPass(''); setNewPass('')
     } catch (e: any) { setErr(e.message) }
     finally { setLoading(false) }
   }
