@@ -68,6 +68,24 @@ def _invitation_to_response(inv: Invitation) -> dict:
     }
 
 
+def _is_removed_member(user: User, org_id: int) -> bool:
+    """Compte retiré de cette organisation : une nouvelle invitation le réactive."""
+    return user.organization_id == org_id and not user.is_active
+
+
+def _cancel_pending_invitations(db: Session, org_id: int, email: str) -> None:
+    """Annule les invitations en attente d'un membre retiré : un ancien code
+    ne doit pas lui permettre de revenir de lui-même."""
+    pending = db.query(Invitation).filter(
+        Invitation.organization_id == org_id,
+        Invitation.email == normalize_email(email),
+        Invitation.is_used == False,  # noqa: E712
+    ).all()
+    for invitation in pending:
+        invitation.is_used = True
+        db.query(VaultKey).filter(VaultKey.invitation_id == invitation.id).delete(synchronize_session=False)
+
+
 def _active_admin_count(db: Session, org_id: int) -> int:
     return db.query(User).filter(
         User.organization_id == org_id,
@@ -266,24 +284,32 @@ def join_organization(body: RegisterRequest, request: Request, db: Session = Dep
 
     if not invitation:
         raise HTTPException(status_code=400, detail="Code d'invitation invalide, expiré ou déjà utilisé")
-    if db.query(User).filter(User.email == normalized_email).first():
+    user = db.query(User).filter(User.email == normalized_email).first()
+    if user is not None and not _is_removed_member(user, invitation.organization_id):
         raise HTTPException(status_code=409, detail="Cet email existe déjà")
 
-    user = User(
-        email=normalized_email,
-        password_hash=hash_password(body.password),
-        first_name=body.first_name,
-        last_name=body.last_name,
-        delegue_status=invitation.delegue_status,
-        delegue_role=invitation.delegue_role,
-        role=UserRole.member,
-        organization_id=invitation.organization_id,
-        is_delegue_securite_sante=invitation.is_delegue_securite_sante,
-        is_delegue_egalite=invitation.is_delegue_egalite,
-        account_type=invitation.account_type,
-        access_expires_at=invitation.access_expires_at,
-    )
-    db.add(user)
+    if user is None:
+        user = User(email=normalized_email, organization_id=invitation.organization_id)
+        db.add(user)
+    else:
+        # Retour d'un membre retiré : même compte, donc même historique, mais
+        # rien des anciens accès (sessions, MFA, rôle d'administrateur).
+        reset_mfa(user, db)
+        user.is_active = True
+        if body.vault_envelope:
+            db.query(VaultKey).filter(VaultKey.user_id == user.id).delete(synchronize_session=False)
+        # Sinon sa clé du coffre reste : ce peut être la dernière de
+        # l'organisation, et seul l'ancien mot de passe du coffre l'ouvre.
+    user.password_hash = hash_password(body.password)
+    user.first_name = body.first_name
+    user.last_name = body.last_name
+    user.role = UserRole.member
+    user.delegue_status = invitation.delegue_status
+    user.delegue_role = invitation.delegue_role
+    user.is_delegue_securite_sante = invitation.is_delegue_securite_sante
+    user.is_delegue_egalite = invitation.is_delegue_egalite
+    user.account_type = invitation.account_type
+    user.access_expires_at = invitation.access_expires_at
     db.flush()  # get user.id before commit
 
     # Vault envelope exchange: if the org has a vault and the client sent a
@@ -486,7 +512,9 @@ def create_invitations_batch(
         seen_emails.add(email)
 
         # Compte existant (email unique globalement — déjà membre d'une org)
-        if db.query(User).filter(User.email == email).first() is not None:
+        # Un membre retiré de cette organisation peut être réinvité.
+        existing = db.query(User).filter(User.email == email).first()
+        if existing is not None and not _is_removed_member(existing, current_user.organization_id):
             results.append({"email": email, "status": "duplicate", "message": "Un compte existe déjà avec cet email"})
             skipped += 1
             continue
@@ -539,6 +567,7 @@ def remove_member(
     Le compte reste en base (les références historiques — PV, heures,
     réunions — restent valides), mais le login et l'API sont bloqués et le
     membre disparaît des listes. C'est le pattern is_active déjà en place.
+    Une nouvelle invitation à la même adresse réactive le compte.
 
     Le président et le délégué sécurité-santé peuvent aussi retirer un
     compte extérieur (ex: ITM, RH, police).
@@ -572,6 +601,7 @@ def remove_member(
     # Révocation immédiate de tous les jetons du membre retiré (T9) :
     # sans ça, un jeton déjà émis restait valable jusqu'à expiration (24 h).
     target.token_version = (target.token_version or 0) + 1
+    _cancel_pending_invitations(db, target.organization_id, target.email)
     db.commit()
     return {"id": target.id, "removed": True}
 

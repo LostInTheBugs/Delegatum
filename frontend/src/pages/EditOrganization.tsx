@@ -129,7 +129,7 @@ export default function EditOrganization() {
 
   async function removeMember(member: Member) {
     if (!isAdmin) return
-    if (!confirm(`Retirer ${member.full_name} de l'organisation ?\n\nSon compte sera désactivé (connexion bloquée), mais l'historique (PV, heures, réunions) sera conservé.`)) return
+    if (!confirm(`Retirer ${member.full_name} de l'organisation ?\n\nSon compte sera désactivé (connexion bloquée), mais l'historique (PV, heures, réunions) sera conservé. Pour le faire revenir, invitez-le à nouveau avec la même adresse.`)) return
     setErr(null)
     try {
       await api.removeMember(member.id)

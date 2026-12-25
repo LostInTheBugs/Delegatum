@@ -2,6 +2,17 @@
 
 All notable changes to this project are documented in this file.
 
+## [2026.12.006] — 2026-12-25
+
+### 🛠 Correctifs
+- **Retour d'un membre retiré** — il peut être réinvité avec la même adresse, seul ou dans une invitation en masse. Auparavant, l'inscription était refusée (« Cet email existe déjà »).
+  - Il retrouve son compte et son historique (heures, réunions, PV). Son nom, son mot de passe et ses droits viennent de la nouvelle inscription ; son MFA est à reconfigurer et il ne redevient pas administrateur.
+  - Si l'invitation ne donne pas le coffre, son ancien accès reste, avec son ancien mot de passe du coffre, sauf si la clé a été changée depuis.
+  - Une adresse déjà utilisée dans une autre organisation de la même instance reste refusée.
+
+### 🔒 Sécurité
+- **Invitations d'un membre retiré** — celles encore en attente sont annulées au retrait. ⚠️ La mise à jour annule aussi celles des membres déjà retirés : créez une nouvelle invitation pour les faire revenir.
+
 ## [2026.12.005] — 2026-12-25
 
 ### 🔒 Sécurité
