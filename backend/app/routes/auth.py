@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta
 
+from email_validator import EmailNotValidError, validate_email
 from fastapi import APIRouter, Depends, HTTPException, status, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
@@ -21,7 +22,7 @@ from app.core.permissions import is_access_expired
 from app.models import User
 from app.models.jwt_revocation import JwtRevocation
 from app.schemas.auth import (
-    LoginRequest, MfaLoginRequest, TokenResponse, UserResponse,
+    LoginRequest, MfaLoginRequest, TokenResponse, UserResponse, UpdateProfileRequest,
     MfaSetupResponse, MfaVerifyRequest, MfaDisableRequest, MfaConfirmRequest, MfaBackupCodesResponse,
 )
 
@@ -335,23 +336,25 @@ def change_password(
 
 @router.put("/profile", response_model=UserResponse)
 def update_profile(
-    body: dict,
+    body: UpdateProfileRequest,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    if "first_name" in body:
-        current_user.first_name = body["first_name"]
-    if "last_name" in body:
-        current_user.last_name = body["last_name"]
-    if "email" in body:
-        existing = db.query(User).filter(User.email == normalize_email(body["email"]), User.id != current_user.id).first()
-        if existing:
-            raise HTTPException(status_code=409, detail="Cet email est déjà utilisé")
-        current_user.email = normalize_email(body["email"])
-    if "avatar_url" in body:
-        current_user.avatar_url = body["avatar_url"]
-    if "language" in body and body["language"] in ("fr", "en", "de", "pt", "lb"):
-        current_user.language = body["language"]
+    data = body.model_dump(exclude_unset=True)
+    if "email" in data:
+        email = normalize_email(data.pop("email"))
+        if email != current_user.email:
+            try:
+                validate_email(email, check_deliverability=False)
+            except EmailNotValidError:
+                raise HTTPException(status_code=422, detail="Adresse email invalide")
+            if db.query(User).filter(User.email == email, User.id != current_user.id).first():
+                raise HTTPException(status_code=409, detail="Cet email est déjà utilisé")
+            current_user.email = email
+    if data.get("language") not in ("fr", "en", "de", "pt", "lb"):
+        data.pop("language", None)
+    for field, value in data.items():
+        setattr(current_user, field, value)
     db.commit()
     db.refresh(current_user)
     return UserResponse.model_validate(current_user)

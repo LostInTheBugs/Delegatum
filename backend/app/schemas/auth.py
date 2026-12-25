@@ -16,6 +16,9 @@ class CaptchaResponse(BaseModel):
 # est appliquée ici (validation Pydantic) ET dans la route de changement.
 BCRYPT_MAX_BYTES = 72
 
+# Au-delà, c'est une erreur de saisie
+MAX_EMPLOYEES = 10_000_000
+
 
 def _bcrypt_length_limit(v: str) -> str:
     if len(v.encode("utf-8")) > BCRYPT_MAX_BYTES:
@@ -60,7 +63,7 @@ class RegisterRequest(BaseModel):
 class CreateOrganizationRequest(BaseModel):
     organization_name: str
     company_name: str | None = None
-    employee_count: int
+    employee_count: int = Field(le=MAX_EMPLOYEES)
     admin_email: EmailStr
     admin_password: str = Field(min_length=8, description="Au moins 8 caractères")
     admin_first_name: str
@@ -127,12 +130,25 @@ class CreateInvitationRequest(BaseModel):
     vault_envelope: dict | None = None  # {wrapped_dek, nonce, kdf_salt, kdf_params}
 
 
+# ── Profil ────────────────────────────────────────────────────────
+
+class UpdateProfileRequest(BaseModel):
+    """Seuls les champs envoyés changent ; un nom ou un email ne peut pas être vidé."""
+    first_name: str = Field(default="", min_length=1, max_length=100)
+    last_name: str = Field(default="", min_length=1, max_length=100)
+    email: str = Field(default="", min_length=3, max_length=255)
+    avatar_url: str | None = None
+    language: str | None = None
+
+    model_config = {"str_strip_whitespace": True}
+
+
 # ── Organization update ────────────────────────────────────────────
 
 class UpdateOrganizationRequest(BaseModel):
     name: str | None = None
     company_name: str | None = None
-    employee_count: int | None = None
+    employee_count: int | None = Field(default=None, le=MAX_EMPLOYEES)
     mandate_end_date: str | None = None
     contact_email: str | None = None
     contact_phone: str | None = None
@@ -199,6 +215,11 @@ class OrganizationResponse(BaseModel):
         return get_settings().instance_profile
 
     model_config = {"from_attributes": True}
+
+    @field_validator("mandate_end_date", mode="before")
+    @classmethod
+    def _date_only(cls, v):
+        return v.date().isoformat() if isinstance(v, datetime) else v
 
     @field_validator("enabled_modules", mode="before")
     @classmethod

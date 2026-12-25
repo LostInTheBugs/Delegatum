@@ -585,9 +585,12 @@ def set_recovery_key(
 
     _reject_plaintext_secrets(body)
 
-    wrapped = base64.b64decode(body.wrapped_dek)
-    nonce = base64.b64decode(body.nonce)
-    salt = base64.b64decode(body.kdf_salt)
+    try:
+        wrapped = base64.b64decode(body.wrapped_dek)
+        nonce = base64.b64decode(body.nonce)
+        salt = base64.b64decode(body.kdf_salt)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Enveloppe de récupération : base64 invalide")
 
     if len(nonce) != 12:
         raise HTTPException(status_code=400, detail=f"nonce: expected 12 bytes, got {len(nonce)}")

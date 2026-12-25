@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import or_
 
 from app.core.database import get_db
+from app.core.dates import parse_utc
 from app.core.deps import get_current_user, require_access
 from app.core.mfa_backup import reset_mfa
 from app.core.permissions import effective_level, role_keys, vault_eligible
@@ -123,11 +124,7 @@ def _validate_external_invitation(body) -> None:
     if body.vault_envelope:
         raise HTTPException(status_code=400, detail="Les comptes extérieurs ne peuvent pas accéder au coffre")
     if body.access_expires_at:
-        expires = datetime.fromisoformat(body.access_expires_at)
-        if expires.tzinfo is None:
-            expires = expires.replace(tzinfo=timezone.utc)
-        now = datetime.now(timezone.utc)
-        if expires <= now:
+        if parse_utc(body.access_expires_at) <= datetime.now(timezone.utc):
             raise HTTPException(status_code=400, detail="La date d'expiration doit être dans le futur")
 
 
@@ -172,6 +169,11 @@ def create_organization(body: CreateOrganizationRequest, request: Request, db: S
         raise HTTPException(status_code=400, detail="L'effectif minimum est de 15 salariés")
     if db.query(User).filter(User.email == normalize_email(body.admin_email)).first():
         raise HTTPException(status_code=409, detail="Cet email existe déjà")
+
+    if body.admin_delegue_status not in {s.value for s in DelegueStatus}:
+        raise HTTPException(status_code=400, detail="Statut de délégué invalide")
+    if body.admin_delegue_role not in {r.value for r in DelegueRole}:
+        raise HTTPException(status_code=400, detail="Rôle de délégué invalide")
 
     base_slug = _make_slug(body.organization_name)
     slug = base_slug
@@ -335,7 +337,10 @@ def create_invitation(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    if body.account_type not in {t.value for t in AccountType}:
+        raise HTTPException(status_code=400, detail="Type de compte invalide")
     is_ext = _is_exterior_account(body.account_type)
+    expires_at = parse_utc(body.access_expires_at) if body.access_expires_at else None
 
     if current_user.role == UserRole.admin:
         # Admin : toutes les règles existantes s'appliquent
@@ -352,7 +357,7 @@ def create_invitation(
             invitation, plaintext_code = _build_external_invitation(
                 db, current_user, body.email, body.first_name, body.last_name,
                 body.account_type,
-                datetime.fromisoformat(body.access_expires_at) if body.access_expires_at else None,
+                expires_at,
             )
         else:
             invitation, plaintext_code = _build_invitation(
@@ -360,7 +365,7 @@ def create_invitation(
                 body.delegue_status, body.delegue_role,
                 body.is_delegue_securite_sante, body.is_delegue_egalite,
                 body.account_type,
-                datetime.fromisoformat(body.access_expires_at) if body.access_expires_at else None,
+                expires_at,
                 hash_fn=hash_invitation_code,
             )
     else:
@@ -375,7 +380,7 @@ def create_invitation(
         invitation, plaintext_code = _build_external_invitation(
             db, current_user, body.email, body.first_name, body.last_name,
             body.account_type,
-            datetime.fromisoformat(body.access_expires_at) if body.access_expires_at else None,
+            expires_at,
         )
 
     db.flush()  # get invitation.id
@@ -635,16 +640,8 @@ def update_member_access(
         if target.account_type == AccountType.delegation:
             raise HTTPException(status_code=403, detail="Seul l'administrateur peut gérer un compte interne")
 
-    # Date fournie : vérifier qu'elle est dans le futur (sauf None ou date passée = révocation)
-    if body.access_expires_at is not None:
-        expires = datetime.fromisoformat(body.access_expires_at)
-        if expires.tzinfo is None:
-            expires = expires.replace(tzinfo=timezone.utc)
-        now = datetime.now(timezone.utc)
-        # Date dans le passé = révocation immédiate (ok)
-        # Date dans le futur = nouvelle expiration (ok)
-
-    target.access_expires_at = datetime.fromisoformat(body.access_expires_at) if body.access_expires_at else None
+    # Une date vide n'est pas « sans limite » : seul null rend l'accès permanent.
+    target.access_expires_at = parse_utc(body.access_expires_at) if body.access_expires_at is not None else None
     # Si la nouvelle date est dans le passé, révoquer immédiatement (token_version seulement — l'expiration gère déjà le blocage)
     if target.access_expires_at is not None:
         if target.access_expires_at <= datetime.now(timezone.utc):
@@ -709,8 +706,7 @@ def update_organization(
             raise HTTPException(status_code=400, detail="L'effectif minimum est de 15 salariés")
         org.employee_count = body.employee_count
     if body.mandate_end_date is not None:
-        from datetime import datetime
-        org.mandate_end_date = datetime.fromisoformat(body.mandate_end_date.replace("Z", "+00:00"))
+        org.mandate_end_date = parse_utc(body.mandate_end_date) if body.mandate_end_date else None
     # Coordonnées de contact DP (page contact) — vides = champ effacé
     if body.contact_email is not None:
         org.contact_email = body.contact_email.strip() or None

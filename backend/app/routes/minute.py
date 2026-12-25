@@ -58,6 +58,19 @@ def _minute_to_response(m: Minute) -> dict:
     }
 
 
+def _decode_section(sec) -> tuple[bytes, bytes | None, bytes | None, SectionVisibility]:
+    """Contenu, nonce, empreinte et visibilité d'une section reçue. 400 si invalide."""
+    try:
+        return (
+            base64.b64decode(sec.content) if sec.content else b"",
+            base64.b64decode(sec.nonce) if sec.nonce else None,
+            base64.b64decode(sec.content_digest) if sec.content_digest else None,
+            SectionVisibility(sec.visibility) if sec.visibility else SectionVisibility.interne,
+        )
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Section invalide : contenu base64 ou visibilité incorrects")
+
+
 def _projection_fingerprint(sections: list) -> list[tuple[int, str, bytes]]:
     """Représentation canonique de la version direction : liste ordonnée de
     (position renumérotée, title, digest_ou_content) pour les sections partagées.
@@ -155,14 +168,12 @@ def create_minute(
         minute.dek_version = dek_version
 
     for i, sec in enumerate(body.sections):
-        content_bytes = base64.b64decode(sec.content) if sec.content else b""
-        nonce_bytes = base64.b64decode(sec.nonce) if sec.nonce else None
-        digest_bytes = base64.b64decode(sec.content_digest) if sec.content_digest else None
+        content_bytes, nonce_bytes, digest_bytes, vis = _decode_section(sec)
         db.add(MinuteSection(
             minute_id=minute.id,
             position=sec.position if sec.position is not None else i,
             title=sec.title,
-            visibility=SectionVisibility(sec.visibility) if sec.visibility else SectionVisibility.interne,
+            visibility=vis,
             content=content_bytes,
             nonce=nonce_bytes,
             content_digest=digest_bytes,
@@ -322,10 +333,7 @@ def update_sections(
 
     # Insérer les nouvelles sections (elles n'ont pas encore d'id)
     for i, sec in enumerate(body.sections):
-        vis = SectionVisibility(sec.visibility) if sec.visibility else SectionVisibility.interne
-        content_bytes = base64.b64decode(sec.content) if sec.content else b""
-        nonce_bytes = base64.b64decode(sec.nonce) if sec.nonce else None
-        digest_bytes = base64.b64decode(sec.content_digest) if sec.content_digest else None
+        content_bytes, nonce_bytes, digest_bytes, vis = _decode_section(sec)
         db.add(MinuteSection(
             minute_id=minute.id,
             position=sec.position if sec.position is not None else i,

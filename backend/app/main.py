@@ -4,6 +4,7 @@ from app.core.security_middleware import reject_direct_access
 
 from app.core.config import assert_secret_key_is_set, assert_instance_profile_valid, assert_test_mode_not_in_production
 from app.core.database import init_db
+from app.core.errors import install_error_handlers
 from app.core.version import VERSION
 from app.routes import auth, organization, meeting, time_entry, minute, vault, email, share, consultation, workforce_stat, annual_report, delegate_activity, notice, compliance, legal  # noqa: F401
 from app.routes import permissions
@@ -24,6 +25,8 @@ app = FastAPI(
     description="Outil de gestion pour les délégations du personnel au Luxembourg",
     version=VERSION,
 )
+
+install_error_handlers(app)
 
 # Security middleware : refuse les accès directs au backend (bypass nginx)
 app.middleware("http")(reject_direct_access)

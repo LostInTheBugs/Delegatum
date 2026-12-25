@@ -84,6 +84,9 @@ def _outbox_response(m: EmailOutbox) -> EmailOutboxResponse:
     )
 
 
+_REQUIRED_SETTINGS = {"enabled", "transport_mode", "smtp_port", "smtp_use_tls", "smtp_use_ssl", "remind_days_before"}
+
+
 @router.get("/config", response_model=EmailConfigResponse)
 def get_config(
     current_user: User = Depends(get_current_user),
@@ -106,6 +109,8 @@ def update_config(
     if "smtp_password" in data and not data["smtp_password"]:
         del data["smtp_password"]
     for k, v in data.items():
+        if v is None and k in _REQUIRED_SETTINGS:
+            continue  # réglage obligatoire : null = inchangé
         setattr(cfg, k, v)
     db.commit()
     db.refresh(cfg)
